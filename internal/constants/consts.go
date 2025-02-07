@@ -1,0 +1,86 @@
+package constants
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+)
+
+const (
+	ACTIVE   = 1
+	INACTIVE = 2
+)
+
+type TxStatus string
+
+const (
+	TxStatusCreateUnsigned TxStatus = "create_unsigned"
+	TxStatusSigned         TxStatus = "signed"
+	TxStatusBroadcasted    TxStatus = "broadcasted"
+	TxStatusWalletDone     TxStatus = "wallet_done"
+	TxStatusNotified       TxStatus = "notified"
+	TxStatusSuccess        TxStatus = "success"
+)
+
+type AddressType string
+
+const (
+	AddressTypeEOA      AddressType = "eoa"
+	AddressTypeCollect  AddressType = "collect"
+	AddressTypeWithdraw AddressType = "withdraw"
+	AddressTypeFee      AddressType = "fee"
+	AddressTypeCold     AddressType = "cold"
+)
+
+func (at AddressType) String() string {
+	return string(at)
+}
+
+func ParseAddressType(s string) (AddressType, error) {
+	switch strings.ToLower(s) {
+	case string(AddressTypeEOA):
+		return AddressTypeEOA, nil
+	case string(AddressTypeCollect):
+		return AddressTypeCollect, nil
+	case string(AddressTypeWithdraw):
+		return AddressTypeWithdraw, nil
+	case string(AddressTypeFee):
+		return AddressTypeFee, nil
+	case string(AddressTypeCold):
+		return AddressTypeCold, nil
+	default:
+		return "", fmt.Errorf("invalid address type: %s", s)
+	}
+}
+
+type TransactionType string
+
+const (
+	TxTypeUnKnow     TransactionType = "unknow"
+	TxTypeDeposit    TransactionType = "deposit"
+	TxTypeWithdraw   TransactionType = "withdraw"
+	TxTypeCollection TransactionType = "collection"
+	TxTypeAllocate   TransactionType = "allocate"
+	TxTypeHot2Cold   TransactionType = "hot2cold"
+	TxTypeCold2Hot   TransactionType = "cold2hot"
+	TxTypeAbnormal   TransactionType = "abnormal"
+)
+
+func ParseTransactionType(s string) (TransactionType, error) {
+	switch s {
+	case string(TxTypeDeposit):
+		return TxTypeDeposit, nil
+	case string(TxTypeWithdraw):
+		return TxTypeWithdraw, nil
+	case string(TxTypeCollection):
+		return TxTypeCollection, nil
+	case string(TxTypeAllocate):
+		return TxTypeAllocate, nil
+	case string(TxTypeHot2Cold):
+		return TxTypeHot2Cold, nil
+	case string(TxTypeCold2Hot):
+		return TxTypeCold2Hot, nil
+	default:
+		return TxTypeUnKnow, errors.New("unknown transaction type")
+	}
+}

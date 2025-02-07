@@ -1,0 +1,143 @@
+-- public.addresse_tab definition
+
+-- Drop table
+
+-- DROP TABLE addresse_tab;
+
+CREATE TABLE addresse_tab (
+	id bigserial NOT NULL,
+	address varchar NOT NULL,
+	address_type bpchar(10) DEFAULT 'eoa'::bpchar NOT NULL,
+	public_key varchar NOT NULL,
+	create_time timestamp DEFAULT CURRENT_TIMESTAMP NOT NULL,
+	CONSTRAINT addresse_tab_address_key UNIQUE (address),
+	CONSTRAINT addresse_tab_address_type_check CHECK ((address_type = ANY (ARRAY['eoa'::bpchar, 'collect'::bpchar, 'withdraw'::bpchar, 'fee'::bpchar, 'cold'::bpchar]))) NOT VALID,
+	CONSTRAINT addresse_tab_pkey PRIMARY KEY (id)
+);
+CREATE INDEX idx_address_tab_address ON public.addresse_tab USING btree (address);
+CREATE INDEX idx_address_tab_address_type ON public.addresse_tab USING btree (address_type);
+
+
+-- public.balance_tab definition
+
+-- Drop table
+
+-- DROP TABLE balance_tab;
+
+CREATE TABLE balance_tab (
+	id bigserial NOT NULL,
+	address varchar NOT NULL,
+	token_address varchar NOT NULL,
+	address_type bpchar(10) DEFAULT 'eoa'::bpchar NOT NULL,
+	balance numeric(78) DEFAULT 0 NOT NULL,
+	lock_balance numeric(78) DEFAULT 0 NOT NULL,
+	create_time timestamp DEFAULT CURRENT_TIMESTAMP NOT NULL,
+	update_time timestamp NULL,
+	CONSTRAINT balance_tab_address_token_address_key UNIQUE (address, token_address),
+	CONSTRAINT balance_tab_address_type_check CHECK ((address_type = ANY (ARRAY['eoa'::bpchar, 'collect'::bpchar, 'withdraw'::bpchar, 'fee'::bpchar, 'cold'::bpchar]))) NOT VALID,
+	CONSTRAINT balance_tab_balance_check CHECK ((balance >= (0)::numeric)),
+	CONSTRAINT balance_tab_pkey PRIMARY KEY (id)
+);
+CREATE INDEX idx_balance_tab_address ON public.balance_tab USING btree (address);
+CREATE INDEX idx_balance_tab_address_type ON public.balance_tab USING btree (address_type);
+CREATE INDEX idx_balance_tab_token_address ON public.balance_tab USING btree (token_address);
+
+
+-- public.block_tab definition
+
+-- Drop table
+
+-- DROP TABLE block_tab;
+
+CREATE TABLE block_tab (
+	hash varchar NOT NULL,
+	parent_hash varchar NOT NULL,
+	block_number int8 NOT NULL,
+	"timestamp" int8 NOT NULL,
+	create_time timestamp DEFAULT CURRENT_TIMESTAMP NOT NULL,
+	CONSTRAINT block_tab_block_number_check CHECK ((block_number > 0)),
+	CONSTRAINT block_tab_block_number_key UNIQUE (block_number),
+	CONSTRAINT block_tab_parent_hash_key UNIQUE (parent_hash),
+	CONSTRAINT block_tab_pkey PRIMARY KEY (hash),
+	CONSTRAINT block_tab_timestamp_check CHECK (("timestamp" > 0))
+);
+CREATE INDEX idx_block_tab_block_number ON public.block_tab USING btree (block_number);
+CREATE INDEX idx_block_tab_timestamp ON public.block_tab USING btree ("timestamp");
+
+
+-- public.token_tab definition
+
+-- Drop table
+
+-- DROP TABLE token_tab;
+
+CREATE TABLE token_tab (
+	id bigserial NOT NULL,
+	token_address varchar NOT NULL,
+	decimals int2 DEFAULT 18 NOT NULL,
+	token_name varchar NOT NULL,
+	collect_threshold numeric(78) DEFAULT 0 NOT NULL,
+	create_time timestamp DEFAULT CURRENT_TIMESTAMP NOT NULL,
+	update_time timestamp NULL,
+	CONSTRAINT token_tab_pkey PRIMARY KEY (id),
+	CONSTRAINT token_tab_token_address_key UNIQUE (token_address)
+);
+CREATE INDEX token_tab_token_address ON public.token_tab USING btree (token_address);
+
+
+-- public.transaction_raw_tab definition
+
+-- Drop table
+
+-- DROP TABLE transaction_raw_tab;
+
+CREATE TABLE transaction_raw_tab (
+	id bigserial NOT NULL,
+	from_address varchar NOT NULL,
+	to_address varchar NOT NULL,
+	token_address varchar NOT NULL,
+	amount numeric(78) NOT NULL,
+	gas_limit int4 NOT NULL,
+	max_fee_per_gas numeric(78) NOT NULL,
+	max_priority_fee_per_gas numeric(78) NOT NULL,
+	tx_sign_hex varchar NOT NULL,
+	status varchar NOT NULL,
+	tx_type varchar NOT NULL,
+	block_hash varchar NOT NULL,
+	block_number int8 NOT NULL,
+	hash varchar NOT NULL,
+	create_time timestamp DEFAULT CURRENT_TIMESTAMP NOT NULL,
+	update_time timestamp NULL,
+	CONSTRAINT transaction_raw_tab_pkey PRIMARY KEY (id)
+);
+CREATE INDEX transaction_raw_tab_from_address ON public.transaction_raw_tab USING btree (from_address);
+CREATE INDEX transaction_raw_tab_hash ON public.transaction_raw_tab USING btree (hash);
+CREATE INDEX transaction_raw_tab_to_address ON public.transaction_raw_tab USING btree (to_address);
+
+
+-- public.transaction_tab definition
+
+-- Drop table
+
+-- DROP TABLE transaction_tab;
+
+CREATE TABLE transaction_tab (
+	id bigserial NOT NULL,
+	block_hash varchar NOT NULL,
+	block_number int8 NOT NULL,
+	hash varchar NOT NULL,
+	from_address varchar NOT NULL,
+	to_address varchar NOT NULL,
+	token_address varchar NOT NULL,
+	fee numeric(78) NOT NULL,
+	amount numeric(78) NOT NULL,
+	status varchar NOT NULL,
+	tx_type varchar NOT NULL,
+	create_time timestamp DEFAULT CURRENT_TIMESTAMP NOT NULL,
+	update_time timestamp NULL,
+	CONSTRAINT transaction_tab_block_number_check CHECK ((block_number > 0)),
+	CONSTRAINT transaction_tab_hash_key UNIQUE (hash),
+	CONSTRAINT transaction_tab_pkey PRIMARY KEY (id)
+);
+CREATE INDEX transaction_tab_hash ON public.transaction_tab USING btree (hash);
+
