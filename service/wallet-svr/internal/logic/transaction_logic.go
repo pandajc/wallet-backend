@@ -1,0 +1,93 @@
+package logic
+
+import (
+	"context"
+	"errors"
+	"time"
+	"wallet-backend/internal/constants"
+	"wallet-backend/service/wallet-svr/dao/model"
+	"wallet-backend/service/wallet-svr/dao/query"
+	"wallet-backend/service/wallet-svr/internal/chainrpc"
+	"wallet-backend/service/wallet-svr/internal/types"
+
+	"github.com/shopspring/decimal"
+	"github.com/zeromicro/go-zero/core/logc"
+)
+
+type ITransactionLogic interface {
+	Hello(ctx context.Context) error
+}
+
+type TransactionLogic struct {
+	chainRpc chainrpc.IRPCClient
+}
+
+func NewTransactionLogic() ITransactionLogic {
+	return &TransactionLogic{}
+}
+
+func (l *TransactionLogic) Hello(ctx context.Context) error {
+	return nil
+}
+
+func (l *TransactionLogic) CreateNoSignTransaction(ctx context.Context, tx *types.TransactionDTO) error {
+	feeInfo, err := l.chainRpc.GetFeeInfo(ctx)
+	if err != nil {
+		logc.Errorf(ctx, "GetFeeInfo err: %v", err)
+		return err
+	}
+	maxPriorityFeePerGas := feeInfo.GasTipCapWithLevels.High
+	maxFeePerGas := feeInfo.MaxFeePerGas
+	gasLimit, err := l.chainRpc.GetGasLimit(ctx, tx.TokenAddress)
+	if err != nil {
+		logc.Errorf(ctx, "GetGasLimit err: %v", err)
+		return err
+	}
+	return query.TransactionRawTab.WithContext(ctx).Create(&model.TransactionRawTab{
+		FromAddress:          tx.FromAddress,
+		ToAddress:            tx.ToAddress,
+		TokenAddress:         tx.TokenAddress,
+		Amount:               decimal.NewFromBigInt(tx.Amount, 0),
+		MaxFeePerGas:         decimal.NewFromBigInt(maxFeePerGas, 0),
+		MaxPriorityFeePerGas: decimal.NewFromBigInt(maxPriorityFeePerGas, 0),
+		GasLimit:             int32(gasLimit),
+		Status:               string(constants.TxStatusCreateUnsigned),
+		TxType:               string(tx.Txtype),
+		CreateTime:           time.Now(),
+	})
+}
+
+func (l *TransactionLogic) UpdateRawTransaction(ctx context.Context, tx *types.TransactionDTO) error {
+	if tx.ID == 0 || len(tx.Hash) == 0 {
+		return errors.New("transaction id or hash is empty")
+	}
+	do := query.TransactionRawTab.WithContext(ctx)
+	if tx.ID > 0 {
+		do = do.Where(query.TransactionRawTab.ID.Eq(tx.ID))
+	} else if len(tx.Hash) > 0 {
+		do = do.Where(query.TransactionRawTab.Hash.Eq(tx.Hash))
+	}
+	now := time.Now()
+	_, err := do.Updates(model.TransactionRawTab{
+		Status:      string(tx.Status),
+		TxSignHex:   tx.TxSignHex,
+		Hash:        tx.Hash,
+		BlockHash:   tx.BlockHash,
+		BlockNumber: tx.BlockNumber,
+		UpdateTime:  &now,
+	})
+	return err
+}
+
+func (l *TransactionLogic) CreateInternalTransaction(ctx context.Context, tx *types.TransactionDTO) error {
+	if !constants.IsInternalTxType(tx.Txtype) {
+		return errors.New("not internal txType")
+	}
+	return l.CreateNoSignTransaction(ctx, &types.TransactionDTO{
+		Txtype:       tx.Txtype,
+		FromAddress:  tx.FromAddress,
+		ToAddress:    tx.ToAddress,
+		TokenAddress: tx.TokenAddress,
+		Amount:       tx.Amount,
+	})
+}

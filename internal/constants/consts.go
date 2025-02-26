@@ -63,6 +63,7 @@ const (
 	TxTypeAllocate   TransactionType = "allocate"
 	TxTypeHot2Cold   TransactionType = "hot2cold"
 	TxTypeCold2Hot   TransactionType = "cold2hot"
+	TxTypeSupportFee TransactionType = "supportfee"
 	TxTypeAbnormal   TransactionType = "abnormal"
 )
 
@@ -80,7 +81,23 @@ func ParseTransactionType(s string) (TransactionType, error) {
 		return TxTypeHot2Cold, nil
 	case string(TxTypeCold2Hot):
 		return TxTypeCold2Hot, nil
+	case string(TxTypeSupportFee):
+		return TxTypeSupportFee, nil
+	case string(TxTypeAbnormal):
+		return TxTypeAbnormal, nil
 	default:
 		return TxTypeUnKnow, errors.New("unknown transaction type")
 	}
 }
+
+func IsInternalTxType(txType TransactionType) bool {
+	return txType == TxTypeCollection || txType == TxTypeAllocate || txType == TxTypeHot2Cold ||
+		txType == TxTypeCold2Hot || txType == TxTypeSupportFee
+}
+
+type SigAlgType string
+
+const (
+	SigAlgTypeEcdsa SigAlgType = "ecdsa"
+	SigAlgTypeEddsa SigAlgType = "eddsa"
+)

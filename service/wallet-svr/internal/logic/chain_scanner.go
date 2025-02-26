@@ -94,6 +94,10 @@ func (d *ChainScannerLogic) DeterminTxType(fromAddressTab, toAddressTab *model.A
 		toAddressTab != nil && (toAddressTab.AddressType == constants.AddressTypeWithdraw.String() || toAddressTab.AddressType == constants.AddressTypeFee.String()) {
 		// from in system and from is collect wallet and to is withdraw or fee wallet, allocate
 		txType = constants.TxTypeAllocate
+	} else if fromAddressTab != nil && fromAddressTab.AddressType == constants.AddressTypeFee.String() &&
+		toAddressTab != nil && toAddressTab.AddressType == constants.AddressTypeEOA.String() {
+		// from in system and from is fee wallet and to is eoa wallet, support fee
+		txType = constants.TxTypeSupportFee
 	} else if fromAddressTab != nil && fromAddressTab.AddressType == constants.AddressTypeCold.String() &&
 		// from in system and from is cold wallet and to in system, cold to hot
 		toAddressTab != nil && (toAddressTab.AddressType == constants.AddressTypeCollect.String() || toAddressTab.AddressType == constants.AddressTypeWithdraw.String() || toAddressTab.AddressType == constants.AddressTypeFee.String()) {
@@ -102,4 +106,17 @@ func (d *ChainScannerLogic) DeterminTxType(fromAddressTab, toAddressTab *model.A
 		txType = constants.TxTypeAbnormal
 	}
 	return txType
+}
+
+func (d *ChainScannerLogic) DeterminNeedSupportFee(ctx context.Context, fromAddress string, needMinBal *big.Int) (bool, error) {
+	bal, err := d.chainClient.GetBalance(ctx, fromAddress)
+	if err != nil {
+		logc.Errorf(ctx, "GetBalance err: %v", err)
+		return false, err
+	}
+
+	if bal.Cmp(needMinBal) < 0 {
+		return true, nil
+	}
+	return false, nil
 }

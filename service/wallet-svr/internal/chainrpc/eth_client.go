@@ -2,12 +2,15 @@ package chainrpc
 
 import (
 	"context"
+	"encoding/hex"
 	"math/big"
 	"strings"
 	"wallet-backend/service/wallet-svr/internal/types"
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
+	"github.com/ethereum/go-ethereum/crypto"
+	"github.com/ethereum/go-ethereum/rlp"
 	"github.com/zeromicro/go-zero/core/logc"
 
 	ethtypes "github.com/ethereum/go-ethereum/core/types"
@@ -28,11 +31,6 @@ func NewETHClient(ctx context.Context) *ETHClient {
 		panic(err)
 	}
 	return &ETHClient{client: client}
-}
-
-// CreateWallet implements IRPCClient.
-func (e *ETHClient) CreateWallet(ctx context.Context) (*types.Wallet, error) {
-	panic("unimplemented")
 }
 
 // GetBalance implements IRPCClient.
@@ -119,6 +117,159 @@ func (e *ETHClient) GetTransactionReceipt(ctx context.Context, tx *types.Transac
 // Transfer implements IRPCClient.
 func (e *ETHClient) Transfer(ctx context.Context, privateKeyStr string, toAddress string, value *big.Int, nonce uint64) (string, string, uint64, error) {
 	panic("unimplemented")
+}
+
+func (e *ETHClient) GetFeeInfo(ctx context.Context) (*types.FeeInfo, error) {
+	suggestGasPrice, err := e.client.SuggestGasPrice(ctx)
+	if err != nil {
+		logc.Errorf(ctx, "SuggestGasPrice err: %v", err)
+		return nil, err
+	}
+	suggestGasTipCap, err := e.client.SuggestGasTipCap(ctx)
+	if err != nil {
+		logc.Errorf(ctx, "SuggestGasTipCap err: %v", err)
+		return nil, err
+	}
+
+	var lowMultiple float32 = 1
+	var mediumMultiple float32 = 1.5
+	var highMultiple float32 = 2
+	feeInfo := &types.FeeInfo{
+		SuggestGasPrice:  suggestGasPrice,
+		SuggestGasTipCap: suggestGasTipCap,
+		MaxFeePerGas:     big.NewInt(0).Mul(suggestGasPrice, big.NewInt(2)),
+		GasTipCapWithLevels: &types.GasTipCapWithLevels{
+			Low:            MulFloatAndBigInt(float64(lowMultiple), suggestGasTipCap),
+			Medium:         MulFloatAndBigInt(float64(mediumMultiple), suggestGasTipCap),
+			High:           MulFloatAndBigInt(float64(highMultiple), suggestGasTipCap),
+			LowMultiple:    lowMultiple,
+			MediumMultiple: mediumMultiple,
+			HighMultiple:   highMultiple,
+		},
+	}
+	return feeInfo, nil
+}
+
+func (e *ETHClient) GetGasLimit(ctx context.Context, tokenAddress string) (uint64, error) {
+	if len(tokenAddress) == 0 {
+		return 21000, nil
+	} else {
+		if tokenAddress == "0x0000000000000000000000000000000000000000" {
+			return 21000, nil
+		} else {
+			// todo
+			return 200000, nil
+		}
+	}
+
+}
+
+func (e *ETHClient) BuildRawTx(ctx context.Context, txParam types.TransactionDTO) (string, error) {
+	chainID, err := e.client.NetworkID(ctx)
+	if err != nil {
+		logc.Errorf(ctx, "NetworkID err %v", err)
+		return "", err
+	}
+	to := common.HexToAddress(txParam.ToAddress)
+	if e.isNative(txParam.TokenAddress) {
+		to = common.HexToAddress(txParam.TokenAddress)
+	}
+	dataBytes := e.buildErc20Data(to, txParam.Amount)
+	dTx := &ethtypes.DynamicFeeTx{
+		ChainID:   chainID,
+		Nonce:     txParam.Nonce,
+		To:        &to,
+		Value:     txParam.Amount,
+		GasTipCap: txParam.MaxPriorityFeePerGas,
+		GasFeeCap: txParam.MaxFeePerGas,
+		Data:      dataBytes,
+		Gas:       uint64(txParam.GasLimit),
+	}
+	txBytes, err := rlp.EncodeToBytes(dTx)
+	if err != nil {
+		logc.Errorf(ctx, "EncodeToBytes err %v", err)
+		return "", err
+	}
+
+	rawTxHex := hex.EncodeToString(txBytes)
+	return rawTxHex, nil
+
+}
+
+func (e *ETHClient) BuildSignedRawTx(ctx context.Context, rawTxHex string, sigHex string) (string, string, error) {
+	chainID, err := e.client.NetworkID(ctx)
+	if err != nil {
+		logc.Errorf(ctx, "NetworkID err %v", err)
+		return "", "", err
+	}
+	tx := new(ethtypes.Transaction)
+	rawTxBytes, err := hex.DecodeString(rawTxHex)
+	if err != nil {
+		logc.Errorf(ctx, "DecodeString err %v", err)
+		return "", "", err
+	}
+	err = rlp.DecodeBytes(rawTxBytes, &tx)
+	if err != nil {
+		logc.Errorf(ctx, "DecodeBytes err %v", err)
+		return "", "", err
+	}
+	sigBytes, err := hex.DecodeString(sigHex)
+	if err != nil {
+		logc.Errorf(ctx, "DecodeString err %v", err)
+		return "", "", err
+	}
+	signedTx, err := tx.WithSignature(ethtypes.LatestSignerForChainID(chainID), sigBytes)
+	if err != nil {
+		logc.Errorf(ctx, "WithSignature err %v", err)
+		return "", "", err
+	}
+
+	signedTxBytes, err := rlp.EncodeToBytes(signedTx)
+	if err != nil {
+		logc.Errorf(ctx, "EncodeToBytes err %v", err)
+		return "", "", err
+	}
+	return hex.EncodeToString(signedTxBytes), signedTx.Hash().Hex(), nil
+}
+
+func (e *ETHClient) isNative(tokenAddress string) bool {
+	return tokenAddress == "" || tokenAddress == "0x0000000000000000000000000000000000000000"
+}
+
+func (e *ETHClient) buildErc20Data(toAddress common.Address, amount *big.Int) []byte {
+	var data []byte
+
+	transferFnSignature := []byte("transfer(address,uint256)")
+	hash := crypto.Keccak256Hash(transferFnSignature)
+	methodId := hash[:4]
+	dataAddress := common.LeftPadBytes(toAddress.Bytes(), 32)
+	dataAmount := common.LeftPadBytes(amount.Bytes(), 32)
+
+	data = append(data, methodId...)
+	data = append(data, dataAddress...)
+	data = append(data, dataAmount...)
+
+	return data
+}
+
+func (e *ETHClient) SendTransaction(ctx context.Context, rawTxWithSigHex string) error {
+	txToBeSent := new(ethtypes.Transaction)
+	rawTxBytes, err := hex.DecodeString(rawTxWithSigHex)
+	if err != nil {
+		logc.Errorf(ctx, "DecodeString err %v", err)
+		return err
+	}
+	err = rlp.DecodeBytes(rawTxBytes, &txToBeSent)
+	if err != nil {
+		logc.Errorf(ctx, "DecodeBytes err %v", err)
+		return err
+	}
+	err = e.client.SendTransaction(ctx, txToBeSent)
+	if err != nil {
+		logc.Errorf(ctx, "SendTransaction err %v", err)
+		return err
+	}
+	return nil
 }
 
 // type IChainAdaptor interface {
