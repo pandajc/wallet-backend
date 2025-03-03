@@ -15,19 +15,15 @@ import (
 )
 
 type ITransactionLogic interface {
-	Hello(ctx context.Context) error
+	CreateInternalTransaction(ctx context.Context, tx *types.TransactionDTO) error
 }
 
 type TransactionLogic struct {
-	chainRpc chainrpc.IRPCClient
+	chainRpc chainrpc.IChainRpcClient
 }
 
 func NewTransactionLogic() ITransactionLogic {
 	return &TransactionLogic{}
-}
-
-func (l *TransactionLogic) Hello(ctx context.Context) error {
-	return nil
 }
 
 func (l *TransactionLogic) CreateNoSignTransaction(ctx context.Context, tx *types.TransactionDTO) error {

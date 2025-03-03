@@ -109,7 +109,7 @@ func (d *ChainScannerLogic) DeterminTxType(fromAddressTab, toAddressTab *model.A
 }
 
 func (d *ChainScannerLogic) DeterminNeedSupportFee(ctx context.Context, fromAddress string, needMinBal *big.Int) (bool, error) {
-	bal, err := d.chainClient.GetBalance(ctx, fromAddress)
+	bal, err := d.chainClient.GetBalance(ctx, fromAddress, "")
 	if err != nil {
 		logc.Errorf(ctx, "GetBalance err: %v", err)
 		return false, err

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"math/big"
 	"strings"
+	"wallet-backend/internal/utils"
 	"wallet-backend/service/wallet-svr/internal/types"
 
 	"github.com/ethereum/go-ethereum/common"
@@ -34,8 +35,14 @@ func NewETHClient(ctx context.Context) *ETHClient {
 }
 
 // GetBalance implements IRPCClient.
-func (e *ETHClient) GetBalance(ctx context.Context, address string) (*big.Int, error) {
-	return e.client.BalanceAt(ctx, common.HexToAddress(address), nil)
+func (e *ETHClient) GetBalance(ctx context.Context, address, tokenAddress string) (*big.Int, error) {
+	if utils.IsNativeToken(tokenAddress) {
+		return e.client.BalanceAt(ctx, common.HexToAddress(address), nil)
+	} else {
+		// todo fixme
+		return e.client.BalanceAt(ctx, common.HexToAddress(address), nil)
+	}
+
 }
 
 // GetBlockNum implements IRPCClient.
@@ -171,7 +178,7 @@ func (e *ETHClient) BuildRawTx(ctx context.Context, txParam types.TransactionDTO
 		return "", err
 	}
 	to := common.HexToAddress(txParam.ToAddress)
-	if e.isNative(txParam.TokenAddress) {
+	if utils.IsNativeToken(txParam.TokenAddress) {
 		to = common.HexToAddress(txParam.TokenAddress)
 	}
 	dataBytes := e.buildErc20Data(to, txParam.Amount)
@@ -230,10 +237,6 @@ func (e *ETHClient) BuildSignedRawTx(ctx context.Context, rawTxHex string, sigHe
 		return "", "", err
 	}
 	return hex.EncodeToString(signedTxBytes), signedTx.Hash().Hex(), nil
-}
-
-func (e *ETHClient) isNative(tokenAddress string) bool {
-	return tokenAddress == "" || tokenAddress == "0x0000000000000000000000000000000000000000"
 }
 
 func (e *ETHClient) buildErc20Data(toAddress common.Address, amount *big.Int) []byte {
