@@ -101,3 +101,16 @@ const (
 	SigAlgTypeEcdsa SigAlgType = "ecdsa"
 	SigAlgTypeEddsa SigAlgType = "eddsa"
 )
+
+type FeeDepositStatus string
+
+const (
+	FeeDepositStatusNone    FeeDepositStatus = ""
+	FeeDepositStatusTodo    FeeDepositStatus = "todo"
+	FeeDepositStatusPending FeeDepositStatus = "pending"
+	FeeDepositStatusDone    FeeDepositStatus = "done"
+)
+
+func (fd FeeDepositStatus) String() string {
+	return string(fd)
+}

@@ -55,7 +55,7 @@ func (d *ChainScannerLogic) start(ctx context.Context) {
 	}
 }
 
-func (d *ChainScannerLogic) GetFromAndToAddressTab(ctx context.Context, from string, to string) (*model.AddresseTab, *model.AddresseTab, error) {
+func (d *ChainScannerLogic) GetFromAndToAddressTab(ctx context.Context, from string, to string) (*model.AddressTab, *model.AddressTab, error) {
 	fromAddressTab, err := d.addressLogic.GetByAddress(ctx, from)
 	if err != nil {
 		logc.Errorf(ctx, "GetByAddress err: %v, from address: %v", err, from)
@@ -70,7 +70,7 @@ func (d *ChainScannerLogic) GetFromAndToAddressTab(ctx context.Context, from str
 
 }
 
-func (d *ChainScannerLogic) DeterminTxType(fromAddressTab, toAddressTab *model.AddresseTab) constants.TransactionType {
+func (d *ChainScannerLogic) DeterminTxType(fromAddressTab, toAddressTab *model.AddressTab) constants.TransactionType {
 	txType := constants.TxTypeUnKnow
 	if fromAddressTab == nil && toAddressTab == nil {
 		// not need handle

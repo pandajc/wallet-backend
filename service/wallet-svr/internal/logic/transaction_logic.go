@@ -27,6 +27,7 @@ func NewTransactionLogic() ITransactionLogic {
 }
 
 func (l *TransactionLogic) CreateNoSignTransaction(ctx context.Context, tx *types.TransactionDTO) error {
+	logc.Infof(ctx, "CreateNoSignTransaction tx: %v", tx)
 	feeInfo, err := l.chainRpc.GetFeeInfo(ctx)
 	if err != nil {
 		logc.Errorf(ctx, "GetFeeInfo err: %v", err)
@@ -39,7 +40,7 @@ func (l *TransactionLogic) CreateNoSignTransaction(ctx context.Context, tx *type
 		logc.Errorf(ctx, "GetGasLimit err: %v", err)
 		return err
 	}
-	return query.TransactionRawTab.WithContext(ctx).Create(&model.TransactionRawTab{
+	txRawModel := &model.TransactionRawTab{
 		FromAddress:          tx.FromAddress,
 		ToAddress:            tx.ToAddress,
 		TokenAddress:         tx.TokenAddress,
@@ -50,7 +51,9 @@ func (l *TransactionLogic) CreateNoSignTransaction(ctx context.Context, tx *type
 		Status:               string(constants.TxStatusCreateUnsigned),
 		TxType:               string(tx.Txtype),
 		CreateTime:           time.Now(),
-	})
+	}
+	logc.Infof(ctx, "CreateNoSignTransaction txRawModel: %v", txRawModel)
+	return query.TransactionRawTab.WithContext(ctx).Create(txRawModel)
 }
 
 func (l *TransactionLogic) UpdateRawTransaction(ctx context.Context, tx *types.TransactionDTO) error {

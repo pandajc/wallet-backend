@@ -275,6 +275,7 @@ func (e *ETHClient) SendTransaction(ctx context.Context, rawTxWithSigHex string)
 	return nil
 }
 
+// aaa
 // type IChainAdaptor interface {
 // 	GetSupportChains(req *account.SupportChainsRequest) (*account.SupportChainsResponse, error)
 // 	ConvertAddress(req *account.ConvertAddressRequest) (*account.ConvertAddressResponse, error)
