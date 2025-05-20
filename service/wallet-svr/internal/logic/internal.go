@@ -2,6 +2,7 @@ package logic
 
 import (
 	"context"
+	"errors"
 	"math/big"
 	"wallet-backend/internal/constants"
 	"wallet-backend/internal/utils"
@@ -55,6 +56,7 @@ func (l *InternalLogic) collectToken(ctx context.Context, bals []*model.BalanceT
 	config := l.svcCtx.Config
 	toAddress := config.CollectWalletAddresses[0]
 	collectNativeTokenRemainAmount := config.CollectNativeTokenRemainAmount
+	var txDTOs []*types.TransactionDTO
 	for _, b := range bals {
 		threshold, err := l.tokenLogic.GetTokenCollectThreshold(ctx, b.TokenAddress)
 		if err != nil {
@@ -97,17 +99,164 @@ func (l *InternalLogic) collectToken(ctx context.Context, bals []*model.BalanceT
 		if amount == nil {
 			continue
 		}
-		err = l.transactionLogic.CreateInternalTransaction(ctx, &types.TransactionDTO{
+		txDTOs = append(txDTOs, &types.TransactionDTO{
 			Txtype:       constants.TxTypeCollection,
 			FromAddress:  b.Address,
 			ToAddress:    toAddress,
 			TokenAddress: b.TokenAddress,
 			Amount:       amount,
 		})
+	}
+	err := l.transactionLogic.BatchCreateNoSignTransaction(ctx, txDTOs)
+	if err != nil {
+		logc.Errorf(ctx, "CreateInternalTransaction err: %v", err)
+	}
+}
+
+func (l *InternalLogic) DepositFeeTask(ctx context.Context) {
+	offset := 0
+	limit := 100
+	feeDepositStatuses := []constants.FeeDepositStatus{constants.FeeDepositStatusTodo}
+	for {
+		addressTabs, err := l.addressLogic.ListByFeeDepositStatuses(ctx, feeDepositStatuses, offset, limit)
 		if err != nil {
-			logc.Errorf(ctx, "CreateInternalTransaction err: %v", err)
+			logc.Errorf(ctx, "ListByFeeDepositStatuses err: %v", err)
 			continue
+		}
+		if len(addressTabs) == 0 {
+			break
+		}
+		l.depositFee(ctx, addressTabs)
+		offset += limit
+	}
+}
+
+func (l *InternalLogic) depositFee(ctx context.Context, addressTabs []*model.AddressTab) {
+	config := l.svcCtx.Config
+	feeWalletAddr := config.FeeWalletAddresses[0]
+	var txDTOs []*types.TransactionDTO
+	for _, tab := range addressTabs {
+		txDTOs = append(txDTOs, &types.TransactionDTO{
+			Txtype:       constants.TxTypeDepositFee,
+			FromAddress:  feeWalletAddr,
+			ToAddress:    tab.Address,
+			TokenAddress: "",
+			Amount:       config.MinNativeTokenAmountForFee,
+		})
+	}
+	err := l.transactionLogic.BatchCreateNoSignTransaction(ctx, txDTOs)
+	if err != nil {
+		logc.Errorf(ctx, "CreateInternalTransaction err: %v", err)
+		return
+	}
+	var addressList []string
+	for _, txDTO := range txDTOs {
+		addressList = append(addressList, txDTO.FromAddress)
+	}
+	// todo retry
+	err = l.addressLogic.BatchUpdateFeeDepositStatus(ctx, addressList, constants.FeeDepositStatusPending)
+	if err != nil {
+		logc.Errorf(ctx, "BatchUpdateFeeDepositStatus err: %v", err)
+	}
+}
+
+type allocateWallet struct {
+	txType constants.TransactionType
+	to     string
+	rate   float32
+}
+
+func (l *InternalLogic) AllocateTask(ctx context.Context) {
+	config := l.svcCtx.Config
+	feeWalletAddr := config.FeeWalletAddresses[0]
+	withdrawWalletAddr := config.WithdrawWalletAddresses[0]
+	coldWalletAddr := config.ColdWalletAddresses[0]
+	collectWalletAddr := config.CollectWalletAddresses[0]
+
+	allocateWallets := []allocateWallet{
+		{
+			txType: constants.TxTypeAllocate,
+			to:     feeWalletAddr,
+			rate:   0.1,
+		}, {
+			txType: constants.TxTypeAllocate,
+			to:     withdrawWalletAddr,
+			rate:   0.4,
+		}, {
+			txType: constants.TxTypeHot2Cold,
+			to:     coldWalletAddr,
+			rate:   0.4,
+		},
+	}
+	logc.Infof(ctx, "allocateWallets: %v", allocateWallets)
+	var txDTOs []*types.TransactionDTO
+	for _, wal := range allocateWallets {
+		PaginatedLoop(ctx, 100, func(ctx context.Context, offset, limit int) (interface{}, error) {
+			bals, err := l.balanceLogic.ListBalanceByAddress(ctx, collectWalletAddr, offset, limit)
+			if err != nil {
+				logc.Errorf(ctx, "ListBalanceByAddress err: %v", err)
+				return nil, err
+			}
+			if len(bals) == 0 {
+				return nil, nil
+			}
+			for _, b := range bals {
+				txDTOs = append(txDTOs, &types.TransactionDTO{
+					Txtype:       wal.txType,
+					FromAddress:  collectWalletAddr,
+					ToAddress:    wal.to,
+					TokenAddress: b.TokenAddress,
+				})
+			}
+			return nil, nil
+		})
+	}
+	err := l.transactionLogic.BatchCreateNoSignTransaction(ctx, txDTOs)
+	if err != nil {
+		logc.Errorf(ctx, "CreateInternalTransaction err: %v", err)
+	}
+	logc.Infof(ctx, "allocate task done")
+}
+
+// MultiplyBigIntWithFloat 实现 big.Int 与 float 相乘并转换为 big.Int
+func MultiplyBigIntWithFloat(intValue *big.Int, floatValue float64) *big.Int {
+	// 将 big.Int 转换为 big.Float
+	floatIntValue := new(big.Float).SetInt(intValue)
+
+	// 将 float 转换为 big.Float
+	floatFloatValue := big.NewFloat(floatValue)
+
+	// 执行乘法运算
+	resultFloat := new(big.Float).Mul(floatIntValue, floatFloatValue)
+
+	// 将结果转换回 big.Int
+	resultInt := new(big.Int)
+	resultFloat.Int(resultInt)
+
+	return resultInt
+}
+
+// PaginatedLoop 通用的分页循环方法
+func PaginatedLoop(ctx context.Context, limit int,
+	paginatedProcessFunc func(ctx context.Context, offset, limit int) (interface{}, error)) error {
+	offset := 0
+	for {
+		logc.Infof(ctx, "paginatedProcessFunc offset: %d, limit: %d", offset, limit)
+		// 执行分页查询
+		result, err := paginatedProcessFunc(ctx, offset, limit)
+		if err != nil {
+			logc.Errorf(ctx, "paginatedQueryFunc err: %v", err)
+			continue
+		}
+		if slice, ok := result.([]interface{}); ok {
+			if len(slice) == 0 {
+				break
+			}
+			offset += limit
+		} else {
+			return errors.New("invalid result type")
 		}
 	}
 
+	return nil
 }

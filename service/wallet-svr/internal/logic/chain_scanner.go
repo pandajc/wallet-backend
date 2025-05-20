@@ -97,7 +97,7 @@ func (d *ChainScannerLogic) DeterminTxType(fromAddressTab, toAddressTab *model.A
 	} else if fromAddressTab != nil && fromAddressTab.AddressType == constants.AddressTypeFee.String() &&
 		toAddressTab != nil && toAddressTab.AddressType == constants.AddressTypeEOA.String() {
 		// from in system and from is fee wallet and to is eoa wallet, support fee
-		txType = constants.TxTypeSupportFee
+		txType = constants.TxTypeDepositFee
 	} else if fromAddressTab != nil && fromAddressTab.AddressType == constants.AddressTypeCold.String() &&
 		// from in system and from is cold wallet and to in system, cold to hot
 		toAddressTab != nil && (toAddressTab.AddressType == constants.AddressTypeCollect.String() || toAddressTab.AddressType == constants.AddressTypeWithdraw.String() || toAddressTab.AddressType == constants.AddressTypeFee.String()) {

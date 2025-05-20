@@ -15,7 +15,8 @@ import (
 )
 
 type ITransactionLogic interface {
-	CreateInternalTransaction(ctx context.Context, tx *types.TransactionDTO) error
+	CreateNoSignTransaction(ctx context.Context, tx *types.TransactionDTO) error
+	BatchCreateNoSignTransaction(ctx context.Context, txs []*types.TransactionDTO) error
 }
 
 type TransactionLogic struct {
@@ -89,4 +90,43 @@ func (l *TransactionLogic) CreateInternalTransaction(ctx context.Context, tx *ty
 		TokenAddress: tx.TokenAddress,
 		Amount:       tx.Amount,
 	})
+}
+
+func (l *TransactionLogic) BatchCreateNoSignTransaction(ctx context.Context, txs []*types.TransactionDTO) error {
+	if len(txs) == 0 {
+		return nil
+	}
+	logc.Infof(ctx, "CreateNoSignTransactions txs: %v", txs)
+	feeInfo, err := l.chainRpc.GetFeeInfo(ctx)
+	if err != nil {
+		logc.Errorf(ctx, "GetFeeInfo err: %v", err)
+		return err
+	}
+	maxPriorityFeePerGas := feeInfo.GasTipCapWithLevels.High
+	maxFeePerGas := feeInfo.MaxFeePerGas
+	txRawModels := make([]*model.TransactionRawTab, 0, len(txs))
+	for _, tx := range txs {
+		gasLimit, err := l.chainRpc.GetGasLimit(ctx, tx.TokenAddress)
+		if err != nil {
+			logc.Errorf(ctx, "GetGasLimits err: %v", err)
+			continue
+		}
+
+		txRawModel := &model.TransactionRawTab{
+			FromAddress:          tx.FromAddress,
+			ToAddress:            tx.ToAddress,
+			TokenAddress:         tx.TokenAddress,
+			Amount:               decimal.NewFromBigInt(tx.Amount, 0),
+			MaxFeePerGas:         decimal.NewFromBigInt(maxFeePerGas, 0),
+			MaxPriorityFeePerGas: decimal.NewFromBigInt(maxPriorityFeePerGas, 0),
+			GasLimit:             int32(gasLimit),
+			Status:               string(constants.TxStatusCreateUnsigned),
+			TxType:               string(tx.Txtype),
+			CreateTime:           time.Now(),
+		}
+		txRawModels = append(txRawModels, txRawModel)
+		logc.Infof(ctx, "CreateNoSignTransactions txRawModel: %v", txRawModel)
+	}
+
+	return query.TransactionRawTab.WithContext(ctx).CreateInBatches(txRawModels, len(txRawModels))
 }
