@@ -11,8 +11,8 @@ type KeyPair struct {
 	PublicKey  string `json:"publicKey"`
 }
 
-// SignatureStrategy 签名策略接口
-type SignatureStrategy interface {
+// SignStrategy 签名策略接口
+type SignStrategy interface {
 	// Sign 对数据进行签名，入参为上下文、私钥和数据，出参为签名结果
 	Sign(ctx context.Context, privateKey, data string) (string, error)
 

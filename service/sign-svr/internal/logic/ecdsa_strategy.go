@@ -14,11 +14,11 @@ import (
 	"wallet-backend/service/sign-svr/internal/types"
 )
 
-// EthSignatureStrategy 以太坊签名策略
-type EthSignatureStrategy struct{}
+// ECDSAStrategy ECDSA签名策略
+type ECDSAStrategy struct{}
 
-// Sign 实现以太坊签名逻辑
-func (e *EthSignatureStrategy) Sign(ctx context.Context, privateKeyStr, data string) (string, error) {
+// Sign 实现ECDSA签名逻辑
+func (e *ECDSAStrategy) Sign(ctx context.Context, privateKeyStr, data string) (string, error) {
 	// 解析私钥
 	privateKey, err := e.parsePrivateKey(privateKeyStr)
 	if err != nil {
@@ -41,7 +41,7 @@ func (e *EthSignatureStrategy) Sign(ctx context.Context, privateKeyStr, data str
 }
 
 // parsePrivateKey 解析私钥字符串
-func (e *EthSignatureStrategy) parsePrivateKey(privateKeyStr string) (*ecdsa.PrivateKey, error) {
+func (e *ECDSAStrategy) parsePrivateKey(privateKeyStr string) (*ecdsa.PrivateKey, error) {
 	// 解析十六进制格式的私钥
 	privateKeyBytes, err := hex.DecodeString(privateKeyStr)
 	if err != nil {
@@ -57,8 +57,8 @@ func (e *EthSignatureStrategy) parsePrivateKey(privateKeyStr string) (*ecdsa.Pri
 	return privateKey, nil
 }
 
-// Verify 实现以太坊签名验证逻辑
-func (e *EthSignatureStrategy) Verify(ctx context.Context, req *types.VerifyRequest) (bool, error) {
+// Verify 实现ECDSA签名验证逻辑
+func (e *ECDSAStrategy) Verify(ctx context.Context, req *types.VerifyRequest) (bool, error) {
 	// 解析公钥
 	publicKeyBytes, err := hex.DecodeString(req.PublicKey)
 	if err != nil {
@@ -99,8 +99,8 @@ func (e *EthSignatureStrategy) Verify(ctx context.Context, req *types.VerifyRequ
 	return valid, nil
 }
 
-// GenerateKeyPair 生成以太坊密钥对
-func (e *EthSignatureStrategy) GenerateKeyPair(ctx context.Context) (*KeyPair, error) {
+// GenerateKeyPair 生成ECDSA密钥对
+func (e *ECDSAStrategy) GenerateKeyPair(ctx context.Context) (*KeyPair, error) {
 	// 生成ECDSA密钥对
 	privateKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
