@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"wallet-backend/service/sign-svr/internal/types"
+	"wallet-backend/service/sign-svr/pb/sign"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -74,8 +75,8 @@ func TestSignLogic_CreateSignature(t *testing.T) {
 		mockDao := new(MockLocalDao)
 		logic := NewSignLogic(mockDao)
 
-		req := &types.SignatureRequest{
-			RequestID: "tx123",
+		req := &sign.SignatureRequest{
+			RequestId: "tx123",
 			PublicKey: "pubkey123",
 			Data:      "testdata",
 			Algorithm: "ECDSA",
@@ -94,7 +95,7 @@ func TestSignLogic_CreateSignature(t *testing.T) {
 
 		assert.NoError(t, err)
 		assert.NotNil(t, resp)
-		assert.Equal(t, "tx123", resp.RequestID)
+		assert.Equal(t, "tx123", resp.RequestId)
 		assert.Equal(t, "pubkey123", resp.PublicKey)
 		assert.NotEmpty(t, resp.Signature)
 		mockDao.AssertExpectations(t)
@@ -105,7 +106,7 @@ func TestSignLogic_CreateSignature(t *testing.T) {
 		mockDao := new(MockLocalDao)
 		logic := NewSignLogic(mockDao)
 
-		req := &types.SignatureRequest{}
+		req := &sign.SignatureRequest{}
 
 		resp, err := logic.CreateSignature(ctx, req)
 
@@ -119,8 +120,8 @@ func TestSignLogic_CreateSignature(t *testing.T) {
 		mockDao := new(MockLocalDao)
 		logic := NewSignLogic(mockDao)
 
-		req := &types.SignatureRequest{
-			RequestID: "tx123",
+		req := &sign.SignatureRequest{
+			RequestId: "tx123",
 			PublicKey: "pubkey123",
 			Data:      "testdata",
 			Algorithm: "UNSUPPORTED",
@@ -138,8 +139,8 @@ func TestSignLogic_CreateSignature(t *testing.T) {
 		mockDao := new(MockLocalDao)
 		logic := NewSignLogic(mockDao)
 
-		req := &types.SignatureRequest{
-			RequestID: "tx123",
+		req := &sign.SignatureRequest{
+			RequestId: "tx123",
 			PublicKey: "pubkey123",
 			Data:      "testdata",
 			Algorithm: "ECDSA",
@@ -175,9 +176,13 @@ func TestSignLogic_GenerateKeyPairs(t *testing.T) {
 		// 设置mock期望
 		mockDao.On("BatchPut", ctx, mock.AnythingOfType("map[string][]uint8")).Return(nil)
 
-		err = logic.GenerateKeyPairs(ctx, count, "ECDSA")
+		resp, err := logic.GenerateKeyPairs(ctx, &sign.GenerateKeyPairsRequest{
+			Count:     int32(count),
+			Algorithm: "ECDSA",
+		})
 
 		assert.NoError(t, err)
+		assert.True(t, resp.Success)
 		mockDao.AssertExpectations(t)
 	})
 
@@ -197,7 +202,10 @@ func TestSignLogic_GenerateKeyPairs(t *testing.T) {
 		// 设置mock期望
 		mockDao.On("BatchPut", ctx, mock.AnythingOfType("map[string][]uint8")).Return(nil)
 
-		err = logic.GenerateKeyPairs(ctx, count, "ED25519")
+		_, err = logic.GenerateKeyPairs(ctx, &sign.GenerateKeyPairsRequest{
+			Count:     int32(count),
+			Algorithm: "ED25519",
+		})
 
 		assert.NoError(t, err)
 		mockDao.AssertExpectations(t)
@@ -210,7 +218,10 @@ func TestSignLogic_GenerateKeyPairs(t *testing.T) {
 
 		count := 0
 
-		err := logic.GenerateKeyPairs(ctx, count, "ECDSA")
+		_, err := logic.GenerateKeyPairs(ctx, &sign.GenerateKeyPairsRequest{
+			Count:     int32(count),
+			Algorithm: "ECDSA",
+		})
 
 		assert.Error(t, err)
 		assert.Equal(t, "invalid count parameter", err.Error())
@@ -223,7 +234,10 @@ func TestSignLogic_GenerateKeyPairs(t *testing.T) {
 
 		count := 2
 
-		err := logic.GenerateKeyPairs(ctx, count, "UNSUPPORTED")
+		_, err := logic.GenerateKeyPairs(ctx, &sign.GenerateKeyPairsRequest{
+			Count:     int32(count),
+			Algorithm: "UNSUPPORTED",
+		})
 
 		assert.Error(t, err)
 		assert.Contains(t, err.Error(), "unsupported algorithm")
@@ -241,7 +255,10 @@ func TestSignLogic_GenerateKeyPairs(t *testing.T) {
 
 		mockStrategy.On("GenerateKeyPair", ctx).Return((*KeyPair)(nil), errors.New("key generation failed"))
 
-		err := logic.GenerateKeyPairs(ctx, count, "?")
+		_, err := logic.GenerateKeyPairs(ctx, &sign.GenerateKeyPairsRequest{
+			Count:     int32(count),
+			Algorithm: "?",
+		})
 
 		assert.Error(t, err)
 		assert.Contains(t, err.Error(), "failed to generate key pair")
@@ -264,7 +281,10 @@ func TestSignLogic_GenerateKeyPairs(t *testing.T) {
 		// 设置mock期望
 		mockDao.On("BatchPut", ctx, mock.AnythingOfType("map[string][]uint8")).Return(errors.New("database error"))
 
-		err = logic.GenerateKeyPairs(ctx, count, "ECDSA")
+		_, err = logic.GenerateKeyPairs(ctx, &sign.GenerateKeyPairsRequest{
+			Count:     int32(count),
+			Algorithm: "ECDSA",
+		})
 
 		assert.Error(t, err)
 		assert.Contains(t, err.Error(), "failed to batch put key pairs to database")

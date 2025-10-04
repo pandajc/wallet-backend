@@ -10,13 +10,14 @@ import (
 
 	"wallet-backend/service/sign-svr/dao"
 	"wallet-backend/service/sign-svr/internal/types"
+	"wallet-backend/service/sign-svr/pb/sign"
 )
 
 type ISignLogic interface {
-	CreateSignature(ctx context.Context, req *types.SignatureRequest) (*types.SignatureResponse, error)
-	BatchCreateSignatures(ctx context.Context, reqs []*types.SignatureRequest) ([]*types.SignatureResponse, error)
-	VerifySignature(ctx context.Context, req *types.VerifyRequest) (bool, error)
-	GenerateKeyPairs(ctx context.Context, count int, algorithm string) error
+	CreateSignature(ctx context.Context, req *sign.SignatureRequest) (*sign.SignatureResponse, error)
+	BatchCreateSignatures(ctx context.Context, reqs []*sign.SignatureRequest) ([]*sign.SignatureResponse, error)
+	VerifySignature(ctx context.Context, req *sign.VerifyRequest) (*sign.VerifyResponse, error)
+	GenerateKeyPairs(ctx context.Context, req *sign.GenerateKeyPairsRequest) (*sign.GenerateKeyPairsResponse, error)
 }
 
 type SignLogic struct {
@@ -44,10 +45,10 @@ func (s *SignLogic) getStrategy(algorithm string) (SignStrategy, error) {
 	}
 }
 
-func (s *SignLogic) CreateSignature(ctx context.Context, req *types.SignatureRequest) (*types.SignatureResponse, error) {
+func (s *SignLogic) CreateSignature(ctx context.Context, req *sign.SignatureRequest) (*sign.SignatureResponse, error) {
 	logc.Infof(ctx, "CreateSignature request: %v", req)
 
-	if req == nil || req.RequestID == "" || req.PublicKey == "" {
+	if req == nil || req.RequestId == "" || req.PublicKey == "" {
 		return nil, errors.New("invalid signature request parameters")
 	}
 
@@ -69,23 +70,23 @@ func (s *SignLogic) CreateSignature(ctx context.Context, req *types.SignatureReq
 		return nil, fmt.Errorf("failed to sign data: %w", err)
 	}
 
-	return &types.SignatureResponse{
-		RequestID: req.RequestID,
+	return &sign.SignatureResponse{
+		RequestId: req.RequestId,
 		Signature: signature,
 		PublicKey: req.PublicKey,
 	}, nil
 }
 
-func (s *SignLogic) BatchCreateSignatures(ctx context.Context, reqs []*types.SignatureRequest) ([]*types.SignatureResponse, error) {
+func (s *SignLogic) BatchCreateSignatures(ctx context.Context, reqs []*sign.SignatureRequest) ([]*sign.SignatureResponse, error) {
 	logc.Infof(ctx, "BatchCreateSignatures request: %v", reqs)
 
 	if len(reqs) == 0 {
 		return nil, errors.New("empty signature requests")
 	}
 
-	responses := make([]*types.SignatureResponse, 0, len(reqs))
+	responses := make([]*sign.SignatureResponse, 0, len(reqs))
 	for _, req := range reqs {
-		if req == nil || req.RequestID == "" || req.PublicKey == "" {
+		if req == nil || req.RequestId == "" || req.PublicKey == "" {
 			continue // 跳过无效请求
 		}
 
@@ -106,12 +107,12 @@ func (s *SignLogic) BatchCreateSignatures(ctx context.Context, reqs []*types.Sig
 		privateKey := string(privateKeyBytes)
 		signature, err := strategy.Sign(ctx, privateKey, req.Data)
 		if err != nil {
-			logc.Errorf(ctx, "failed to sign transaction %s: %v", req.RequestID, err)
+			logc.Errorf(ctx, "failed to sign transaction %s: %v", req.RequestId, err)
 			continue // 跳过签名失败的请求
 		}
 
-		response := &types.SignatureResponse{
-			RequestID: req.RequestID,
+		response := &sign.SignatureResponse{
+			RequestId: req.RequestId,
 			Signature: signature,
 			PublicKey: req.PublicKey,
 		}
@@ -122,44 +123,59 @@ func (s *SignLogic) BatchCreateSignatures(ctx context.Context, reqs []*types.Sig
 	return responses, nil
 }
 
-func (s *SignLogic) VerifySignature(ctx context.Context, req *types.VerifyRequest) (bool, error) {
+func (s *SignLogic) VerifySignature(ctx context.Context, req *sign.VerifyRequest) (*sign.VerifyResponse, error) {
 	logc.Infof(ctx, "VerifySignature request: %v", req)
 
-	if req == nil || req.RequestID == "" || req.Signature == "" || req.PublicKey == "" {
-		return false, errors.New("invalid verification request parameters")
+	if req == nil || req.RequestId == "" || req.Signature == "" || req.PublicKey == "" {
+		return nil, errors.New("invalid verification request parameters")
 	}
 
 	// 获取签名策略
 	strategy, err := s.getStrategy(req.Algorithm)
 	if err != nil {
-		return false, fmt.Errorf("failed to get signature strategy: %w", err)
+		return nil, fmt.Errorf("failed to get signature strategy: %w", err)
 	}
 
 	// 使用策略进行签名验证
-	return strategy.Verify(ctx, req)
+	valid, err := strategy.Verify(ctx, &types.VerifyRequest{
+		Data:      req.Data,
+		Signature: req.Signature,
+		PublicKey: req.PublicKey,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to verify signature: %w", err)
+	}
+
+	return &sign.VerifyResponse{
+		Valid: valid,
+	}, nil
 }
 
-func (s *SignLogic) GenerateKeyPairs(ctx context.Context, count int, algorithm string) error {
+func (s *SignLogic) GenerateKeyPairs(ctx context.Context, req *sign.GenerateKeyPairsRequest) (*sign.GenerateKeyPairsResponse, error) {
+	count := req.Count
+	algorithm := req.Algorithm
+
 	logc.Infof(ctx, "GenerateKeyPairs request: count=%d, algorithm=%s", count, algorithm)
 
 	if count <= 0 {
-		return errors.New("invalid count parameter")
+		return nil, errors.New("invalid count parameter")
+
 	}
 
 	// 获取签名策略
 	strategy, err := s.getStrategy(algorithm)
 	if err != nil {
-		return fmt.Errorf("failed to get signature strategy: %w", err)
+		return nil, fmt.Errorf("failed to get signature strategy: %w", err)
 	}
 
 	// 准备批量插入的数据
 	batchData := make(map[string][]byte, count*2)
 
-	for i := 0; i < count; i++ {
+	for i := 0; i < int(count); i++ {
 		keyPair, err := strategy.GenerateKeyPair(ctx)
 		if err != nil {
 			logc.Errorf(ctx, "Failed to generate key pair: %v", err)
-			return fmt.Errorf("failed to generate key pair: %w", err)
+			return nil, fmt.Errorf("failed to generate key pair: %w", err)
 		}
 
 		// 将公钥和私钥添加到批量数据中
@@ -169,8 +185,10 @@ func (s *SignLogic) GenerateKeyPairs(ctx context.Context, count int, algorithm s
 	// 批量存储到数据库
 	if err := s.localDao.BatchPut(ctx, batchData); err != nil {
 		logc.Errorf(ctx, "Failed to batch put key pairs to database: %v", err)
-		return fmt.Errorf("failed to batch put key pairs to database: %w", err)
+		return nil, fmt.Errorf("failed to batch put key pairs to database: %w", err)
 	}
 
-	return nil
+	return &sign.GenerateKeyPairsResponse{
+		Success: true,
+	}, nil
 }

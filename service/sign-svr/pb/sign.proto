@@ -1,0 +1,60 @@
+syntax = "proto3";
+
+package sign;
+
+option go_package = "./sign";
+
+// SignatureRequest 签名请求消息
+message SignatureRequest {
+  string request_id = 1;
+  string public_key = 2;
+  string data = 3;
+  string algorithm = 4;  // 签名算法类型
+}
+
+// SignatureResponse 签名响应消息
+message SignatureResponse {
+  string request_id = 1;
+  string signature = 2;
+  string public_key = 3;
+}
+
+// GenerateKeyPairsRequest 生成密钥对请求消息
+message GenerateKeyPairsRequest {
+  int32 count = 1;       // 生成密钥对的数量
+  string algorithm = 2;  // 签名算法类型
+}
+
+// GenerateKeyPairsResponse 生成密钥对响应消息
+message GenerateKeyPairsResponse {
+  bool success = 1;      // 操作是否成功
+}
+
+// VerifyRequest 验证请求消息
+message VerifyRequest {
+  string request_id = 1;
+  string signature = 2;
+  string data = 3;
+  string public_key = 4;
+  string algorithm = 5;
+}
+
+// VerifyResponse 验证响应消息
+message VerifyResponse {
+  bool valid = 1;        // 签名是否有效
+}
+
+// 签名服务定义
+service SignService {
+  // 创建单个签名
+  rpc CreateSignature(SignatureRequest) returns (SignatureResponse);
+  
+  // 批量创建签名
+//   rpc BatchCreateSignatures(stream SignatureRequest) returns (stream SignatureResponse);
+  
+  // 验证签名
+  rpc VerifySignature(VerifyRequest) returns (VerifyResponse);
+  
+  // 生成密钥对
+  rpc GenerateKeyPairs(GenerateKeyPairsRequest) returns (GenerateKeyPairsResponse);
+}
