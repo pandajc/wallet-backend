@@ -130,3 +130,13 @@ func (l *TransactionLogic) BatchCreateNoSignTransaction(ctx context.Context, txs
 
 	return query.TransactionRawTab.WithContext(ctx).CreateInBatches(txRawModels, len(txRawModels))
 }
+
+func (l *TransactionLogic) SendRawTransaction(ctx context.Context, tx *types.TransactionDTO) error {
+	if tx.ID == 0 || len(tx.TxSignHex) == 0 {
+		return errors.New("transaction id or txSignHex is empty")
+	}
+	// txHash, err := l.chainRpc.SendRawTransaction(ctx, tx.TxSignHex)
+
+	return nil
+
+}

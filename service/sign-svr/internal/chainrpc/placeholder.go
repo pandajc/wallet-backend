@@ -1,0 +1,3 @@
+package chainrpc
+
+// Placeholder file to ensure directory structure is preserved
