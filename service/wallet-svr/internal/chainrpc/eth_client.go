@@ -22,10 +22,7 @@ type ETHClient struct {
 	client *ethclient.Client
 }
 
-// todo change to return interface
-func NewETHClient(ctx context.Context) *ETHClient {
-	// todo
-	rpcUrl := ""
+func NewETHClient(ctx context.Context, rpcUrl string) IChainRpcClient {
 	client, err := ethclient.Dial(rpcUrl)
 	if err != nil {
 		logc.Errorf(ctx, "ethclient.Dial err: %v", err)
@@ -34,7 +31,7 @@ func NewETHClient(ctx context.Context) *ETHClient {
 	return &ETHClient{client: client}
 }
 
-// GetBalance implements IRPCClient.
+// GetBalance implements IChainRpcClient.
 func (e *ETHClient) GetBalance(ctx context.Context, address, tokenAddress string) (*big.Int, error) {
 	if utils.IsNativeToken(tokenAddress) {
 		return e.client.BalanceAt(ctx, common.HexToAddress(address), nil)
@@ -45,13 +42,13 @@ func (e *ETHClient) GetBalance(ctx context.Context, address, tokenAddress string
 
 }
 
-// GetBlockNum implements IRPCClient.
+// GetBlockNum implements IChainRpcClient.
 func (e *ETHClient) GetBlockNum(ctx context.Context) (uint64, error) {
 	return e.client.BlockNumber(ctx)
 }
 
-// GetTransaction implements IRPCClient.
-func (e *ETHClient) GetTransaction(ctx context.Context, blockNum *big.Int) ([]*types.Transaction, error) {
+// GetTransaction implements IChainRpcClient.
+func (e *ETHClient) GetTransactionsByBlockNum(ctx context.Context, blockNum *big.Int) ([]*types.Transaction, error) {
 
 	block, err := e.client.BlockByNumber(ctx, blockNum)
 	if err != nil {
@@ -116,15 +113,15 @@ func (e *ETHClient) checkAndParseERC20InputData(inputData string) (bool, string,
 	return true, toAddr, amount, nil
 }
 
-// GetTransactionReceipt implements IRPCClient.
+// GetTransactionReceipt implements IChainRpcClient.
 func (e *ETHClient) GetTransactionReceipt(ctx context.Context, tx *types.Transaction) error {
 	panic("unimplemented")
 }
 
-// Transfer implements IRPCClient.
-func (e *ETHClient) Transfer(ctx context.Context, privateKeyStr string, toAddress string, value *big.Int, nonce uint64) (string, string, uint64, error) {
-	panic("unimplemented")
-}
+// // Transfer implements IChainRpcClient.
+// func (e *ETHClient) Transfer(ctx context.Context, privateKeyStr string, toAddress string, value *big.Int, nonce uint64) (string, string, uint64, error) {
+// 	panic("unimplemented")
+// }
 
 func (e *ETHClient) GetFeeInfo(ctx context.Context) (*types.FeeInfo, error) {
 	suggestGasPrice, err := e.client.SuggestGasPrice(ctx)
@@ -203,7 +200,7 @@ func (e *ETHClient) BuildRawTx(ctx context.Context, txParam types.TransactionDTO
 
 }
 
-func (e *ETHClient) BuildSignedRawTx(ctx context.Context, rawTxHex string, sigHex string) (string, string, error) {
+func (e *ETHClient) BuildSignedRawTx(ctx context.Context, rawTxHex string, sigHex string) (txWithSigHex string, txHash string, err error) {
 	chainID, err := e.client.NetworkID(ctx)
 	if err != nil {
 		logc.Errorf(ctx, "NetworkID err %v", err)

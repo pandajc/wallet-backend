@@ -6,5 +6,6 @@ import (
 )
 
 type ISigRPCClient interface {
-	SignTxMsg(ctx context.Context, sigAlgType constants.SigAlgType, rawTxHex string) (string, error)
+	Sign(ctx context.Context, sigAlg constants.SigAlg, dataHex string) (string, error)
+	GenerateKeyPairs(ctx context.Context, count int, sigAlg constants.SigAlg) ([]string, error)
 }

@@ -1,0 +1,310 @@
+package chainrpc
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/binary"
+	"fmt"
+	"math/big"
+
+	"wallet-backend/service/wallet-svr/internal/types"
+
+	"github.com/gagliardetto/solana-go"
+	"github.com/gagliardetto/solana-go/programs/system"
+	"github.com/gagliardetto/solana-go/rpc"
+	"github.com/mr-tron/base58"
+	"github.com/zeromicro/go-zero/core/logc"
+)
+
+// SolanaClient represents a Solana RPC client that implements IChainRpcClient interface
+type SolanaClient struct {
+	client *rpc.Client
+}
+
+// NewSolanaClient creates a new Solana RPC client
+func NewSolanaClient(ctx context.Context, rpcUrl string) IChainRpcClient {
+	client := rpc.New(rpcUrl)
+	return &SolanaClient{client: client}
+}
+
+// GetGasLimit implements IChainRpcClient.
+func (s *SolanaClient) GetGasLimit(ctx context.Context, token string) (uint64, error) {
+	// Solana 不支持获取交易的Gas Limit，返回0
+	return 0, nil
+}
+
+// GetBlockNum implements IChainRpcClient.
+func (s *SolanaClient) GetBlockNum(ctx context.Context) (uint64, error) {
+	// 获取最新的区块信息
+	slot, err := s.client.GetSlot(ctx, rpc.CommitmentFinalized)
+	if err != nil {
+		logc.Errorf(ctx, "GetBlockNum GetSlot failed, err: %v", err)
+		return 0, err
+	}
+	return uint64(slot), nil
+}
+
+// GetTransactionsByBlockNum implements IChainRpcClient.
+func (s *SolanaClient) GetTransactionsByBlockNum(ctx context.Context, blockNum *big.Int) ([]*types.Transaction, error) {
+	// 使用区块号获取区块信息
+	block, err := s.client.GetBlock(ctx, uint64(blockNum.Int64()))
+	if err != nil {
+		logc.Errorf(ctx, "GetTransactionsByBlockNum GetBlock failed, err: %v", err)
+		return nil, err
+	}
+
+	var transactions []*types.Transaction
+	// 遍历区块中的交易
+	for _, tx := range block.Transactions {
+		// 跳过没有签名的交易
+		tx, err := tx.GetTransaction()
+		if err != nil {
+			logc.Errorf(ctx, "GetTransaction err: %v", err)
+			continue
+		}
+		if len(tx.Signatures) == 0 {
+			continue
+		}
+
+		// 解析交易中的账户信息
+		var from, to string
+		var amount *big.Int = big.NewInt(0)
+		isToken := false
+
+		// 遍历交易指令，查找转账指令
+		for _, inst := range tx.Message.Instructions {
+			programID := tx.Message.AccountKeys[inst.ProgramIDIndex]
+
+			// 检查是否为系统程序的转账指令
+			if programID == solana.SystemProgramID {
+				// 解析转账指令数据
+				if len(inst.Data) >= 9 {
+					// 提取转账金额 (最后8字节)
+					amountBytes := inst.Data[len(inst.Data)-8:]
+					amount = new(big.Int).SetUint64(binary.LittleEndian.Uint64(amountBytes))
+
+					// 提取发送方和接收方账户索引
+					if len(inst.Accounts) >= 2 {
+						fromIndex := inst.Accounts[0]
+						toIndex := inst.Accounts[1]
+
+						// 确保索引在有效范围内
+						if int(fromIndex) < len(tx.Message.AccountKeys) && int(toIndex) < len(tx.Message.AccountKeys) {
+							from = tx.Message.AccountKeys[fromIndex].String()
+							to = tx.Message.AccountKeys[toIndex].String()
+						}
+					}
+				}
+			} else if programID == solana.TokenProgramID {
+				// 处理SPL代币转账
+				isToken = true
+				// 解析SPL代币转账指令数据
+				if len(inst.Data) >= 1 {
+					// SPL代币转账指令的第一个字节是instruction index
+					instructionIndex := inst.Data[0]
+
+					// 0x3 是Transfer指令的索引
+					if instructionIndex == 0x3 && len(inst.Data) >= 9 {
+						// 提取转账金额 (第2-9字节)
+						amountBytes := inst.Data[1:9]
+						amount = new(big.Int).SetUint64(binary.LittleEndian.Uint64(amountBytes))
+
+						// 提取发送方和接收方账户索引
+						if len(inst.Accounts) >= 2 {
+							fromIndex := inst.Accounts[0]
+							toIndex := inst.Accounts[1]
+
+							// 确保索引在有效范围内
+							if int(fromIndex) < len(tx.Message.AccountKeys) && int(toIndex) < len(tx.Message.AccountKeys) {
+								from = tx.Message.AccountKeys[fromIndex].String()
+								to = tx.Message.AccountKeys[toIndex].String()
+							}
+						}
+					}
+				}
+			}
+		}
+
+		// 如果没有找到有效的转账信息，则跳过此交易
+		if from == "" || to == "" {
+			continue
+		}
+
+		// 将Solana交易转换为统一的Transaction类型
+		transaction := &types.Transaction{
+			BlockNumber:  blockNum,
+			BlockHash:    block.Blockhash.String(),
+			Hash:         tx.Signatures[0].String(),
+			From:         from,
+			To:           to,
+			Amount:       amount,
+			ContractAddr: "",
+			IsToken:      isToken,
+		}
+		transactions = append(transactions, transaction)
+	}
+
+	return transactions, nil
+}
+
+// GetBalance implements IChainRpcClient.
+func (s *SolanaClient) GetBalance(ctx context.Context, address, tokenAddress string) (*big.Int, error) {
+	// 解析地址
+	publicKey, err := solana.PublicKeyFromBase58(address)
+	if err != nil {
+		logc.Errorf(ctx, "GetBalance PublicKeyFromBase58 failed, err: %v", err)
+		return nil, err
+	}
+
+	// 获取账户余额
+	balance, err := s.client.GetBalance(ctx, publicKey, rpc.CommitmentFinalized)
+	if err != nil {
+		logc.Errorf(ctx, "GetBalance GetBalance failed, err: %v", err)
+		return nil, err
+	}
+
+	// 1 SOL = 10^9 lamports
+	return new(big.Int).SetUint64(balance.Value), nil
+}
+
+// GetFeeInfo implements IChainRpcClient.
+func (s *SolanaClient) GetFeeInfo(ctx context.Context) (*types.FeeInfo, error) {
+	// Solana不使用gas price概念
+	return nil, nil
+}
+
+// BuildRawTx implements IChainRpcClient.
+func (s *SolanaClient) BuildRawTx(ctx context.Context, txParam types.TransactionDTO) (string, error) {
+	// 获取最新的区块哈希
+	recentBlockHash, err := s.client.GetLatestBlockhash(ctx, rpc.CommitmentFinalized)
+	if err != nil {
+		return "", err
+	}
+
+	// 解析发送方和接收方地址
+	fromKey, err := solana.PublicKeyFromBase58(txParam.FromAddress)
+	if err != nil {
+		return "", err
+	}
+
+	toKey, err := solana.PublicKeyFromBase58(txParam.ToAddress)
+	if err != nil {
+		return "", err
+	}
+
+	// 创建转账指令
+	instruction := system.NewTransferInstruction(
+		uint64(txParam.Amount.Int64()),
+		fromKey,
+		toKey,
+	).Build()
+
+	// 构建交易
+	tx, err := solana.NewTransaction(
+		[]solana.Instruction{instruction},
+		recentBlockHash.Value.Blockhash,
+		solana.TransactionPayer(fromKey),
+		// 注意：这里没有签名者，因为我们只是构建原始交易
+		// 实际签名将在BuildSignedRawTx中完成
+	)
+	if err != nil {
+		logc.Errorf(ctx, "BuildRawTx NewTransaction failed, err: %v", err)
+		return "", err
+	}
+	// 将交易序列化为十六进制字符串
+	txBytes, err := tx.MarshalBinary()
+	if err != nil {
+		logc.Errorf(ctx, "BuildRawTx MarshalBinary failed, err: %v", err)
+		return "", err
+	}
+	return base64.StdEncoding.EncodeToString(txBytes), nil
+}
+
+// BuildSignedRawTx implements IChainRpcClient.
+func (s *SolanaClient) BuildSignedRawTx(ctx context.Context, rawTxEncoded string, sigEncoded string) (txWithSig string, txHash string, err error) {
+
+	tx, err := solana.TransactionFromBase64(rawTxEncoded)
+	if err != nil {
+		logc.Errorf(ctx, "BuildSignedRawTx TransactionFromBase64 failed, err: %v", err)
+		return "", "", err
+	}
+	signature, err := solana.SignatureFromBase58(sigEncoded)
+	if err != nil {
+		logc.Errorf(ctx, "BuildSignedRawTx SignatureFromBase58 failed, err: %v", err)
+		return "", "", err
+	}
+	// 将签名添加到交易中
+	tx.Signatures = []solana.Signature{signature}
+	// 重新序列化已签名的交易
+	signedTxBytes, err := tx.MarshalBinary()
+	if err != nil {
+		logc.Errorf(ctx, "BuildSignedRawTx MarshalBinary failed, err: %v", err)
+		return "", "", err
+	}
+	txWithSigB64 := base64.StdEncoding.EncodeToString(signedTxBytes)
+	base58Hash := base58.Encode(signature[:])
+	return txWithSigB64, base58Hash, nil
+}
+
+// SendTransaction implements IChainRpcClient.
+func (s *SolanaClient) SendTransaction(ctx context.Context, rawTxWithSigEncoded string) error {
+	// 解码已签名的交易
+	tx, err := solana.TransactionFromBase64(rawTxWithSigEncoded)
+	if err != nil {
+		logc.Errorf(ctx, "SendTransaction TransactionFromBase64 failed, err: %v", err)
+		return err
+	}
+	// 发送交易
+	_, err = s.client.SendTransaction(ctx, tx)
+	return err
+}
+
+// GetTransactionReceipt implements IChainRpcClient.
+func (s *SolanaClient) GetTransactionReceipt(ctx context.Context, tx *types.Transaction) error {
+	// 在Solana中，交易确认信息可以通过GetSignatureStatuses获取
+	// 解析交易签名
+	signature, err := solana.SignatureFromBase58(tx.Hash)
+	if err != nil {
+		return fmt.Errorf("failed to parse signature: %w", err)
+	}
+
+	// 获取交易状态
+	statuses, err := s.client.GetSignatureStatuses(ctx, false, signature)
+	if err != nil {
+		return fmt.Errorf("failed to get signature statuses: %w", err)
+	}
+
+	// 检查返回结果是否有效
+	if statuses == nil || statuses.Value == nil {
+		return fmt.Errorf("invalid signature status response")
+	}
+
+	// 更新交易状态
+	if len(statuses.Value) > 0 && statuses.Value[0] != nil {
+		status := statuses.Value[0]
+		if status.ConfirmationStatus != "" {
+			// 根据确认状态设置交易状态
+			switch status.ConfirmationStatus {
+			case rpc.ConfirmationStatusConfirmed, rpc.ConfirmationStatusFinalized:
+				// 交易已确认或已最终确定
+				tx.Status = 1
+			default:
+				// 交易未确认
+				tx.Status = 0
+			}
+		} else if status.Err == nil {
+			// 兼容旧版本，如果没有确认状态但没有错误，则认为交易成功
+			tx.Status = 1
+		} else {
+			// 交易失败
+			tx.Status = 0
+			// 记录具体的错误信息用于调试
+			fmt.Printf("Transaction failed: %v\n", status.Err)
+		}
+	} else {
+		// 交易状态未知
+		return fmt.Errorf("transaction status not found")
+	}
+
+	return nil
+}

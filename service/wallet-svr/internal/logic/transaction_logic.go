@@ -3,6 +3,7 @@ package logic
 import (
 	"context"
 	"errors"
+	"math/big"
 	"time"
 	"wallet-backend/internal/constants"
 	"wallet-backend/service/wallet-svr/dao/model"
@@ -21,6 +22,7 @@ type ITransactionLogic interface {
 
 type TransactionLogic struct {
 	chainRpc chainrpc.IChainRpcClient
+	sigRpc   chainrpc.ISigRPCClient
 }
 
 func NewTransactionLogic() ITransactionLogic {
@@ -29,16 +31,15 @@ func NewTransactionLogic() ITransactionLogic {
 
 func (l *TransactionLogic) CreateNoSignTransaction(ctx context.Context, tx *types.TransactionDTO) error {
 	logc.Infof(ctx, "CreateNoSignTransaction tx: %v", tx)
-	feeInfo, err := l.chainRpc.GetFeeInfo(ctx)
-	if err != nil {
-		logc.Errorf(ctx, "GetFeeInfo err: %v", err)
-		return err
-	}
-	maxPriorityFeePerGas := feeInfo.GasTipCapWithLevels.High
-	maxFeePerGas := feeInfo.MaxFeePerGas
+
 	gasLimit, err := l.chainRpc.GetGasLimit(ctx, tx.TokenAddress)
 	if err != nil {
 		logc.Errorf(ctx, "GetGasLimit err: %v", err)
+		return err
+	}
+	maxPriorityFeePerGas, maxFeePerGas, err := l.getFeeInfo(ctx, tx.TokenAddress)
+	if err != nil {
+		logc.Errorf(ctx, "getFeeInfo err: %v", err)
 		return err
 	}
 	txRawModel := &model.TransactionRawTab{
@@ -55,6 +56,19 @@ func (l *TransactionLogic) CreateNoSignTransaction(ctx context.Context, tx *type
 	}
 	logc.Infof(ctx, "CreateNoSignTransaction txRawModel: %v", txRawModel)
 	return query.TransactionRawTab.WithContext(ctx).Create(txRawModel)
+}
+
+func (l *TransactionLogic) getFeeInfo(ctx context.Context, tokenAddress string) (
+	maxPriorityFeePerGas *big.Int, maxFeePerGas *big.Int, err error) {
+	feeInfo, err := l.chainRpc.GetFeeInfo(ctx)
+	if err != nil {
+		logc.Errorf(ctx, "GetFeeInfo err: %v", err)
+		return nil, nil, err
+	}
+	if feeInfo == nil {
+		return big.NewInt(0), big.NewInt(0), nil
+	}
+	return feeInfo.GasTipCapWithLevels.High, feeInfo.MaxFeePerGas, nil
 }
 
 func (l *TransactionLogic) UpdateRawTransaction(ctx context.Context, tx *types.TransactionDTO) error {
@@ -97,13 +111,11 @@ func (l *TransactionLogic) BatchCreateNoSignTransaction(ctx context.Context, txs
 		return nil
 	}
 	logc.Infof(ctx, "CreateNoSignTransactions txs: %v", txs)
-	feeInfo, err := l.chainRpc.GetFeeInfo(ctx)
+	maxPriorityFeePerGas, maxFeePerGas, err := l.getFeeInfo(ctx, txs[0].TokenAddress)
 	if err != nil {
-		logc.Errorf(ctx, "GetFeeInfo err: %v", err)
+		logc.Errorf(ctx, "getFeeInfo err: %v", err)
 		return err
 	}
-	maxPriorityFeePerGas := feeInfo.GasTipCapWithLevels.High
-	maxFeePerGas := feeInfo.MaxFeePerGas
 	txRawModels := make([]*model.TransactionRawTab, 0, len(txs))
 	for _, tx := range txs {
 		gasLimit, err := l.chainRpc.GetGasLimit(ctx, tx.TokenAddress)
@@ -135,8 +147,37 @@ func (l *TransactionLogic) SendRawTransaction(ctx context.Context, tx *types.Tra
 	if tx.ID == 0 || len(tx.TxSignHex) == 0 {
 		return errors.New("transaction id or txSignHex is empty")
 	}
-	// txHash, err := l.chainRpc.SendRawTransaction(ctx, tx.TxSignHex)
-
-	return nil
+	rawTxHex, err := l.chainRpc.BuildRawTx(ctx, types.TransactionDTO{
+		FromAddress:  tx.FromAddress,
+		ToAddress:    tx.ToAddress,
+		TokenAddress: tx.TokenAddress,
+		Amount:       tx.Amount,
+		Nonce:        tx.Nonce,
+		GasLimit:     tx.GasLimit,
+	})
+	if err != nil {
+		logc.Errorf(ctx, "BuildRawTx err: %v", err)
+		return err
+	}
+	sigHex, err := l.sigRpc.Sign(ctx, constants.SigAlgEcdsa, rawTxHex)
+	if err != nil {
+		logc.Errorf(ctx, "Sign err: %v", err)
+		return err
+	}
+	txWithSigHex, _, err := l.chainRpc.BuildSignedRawTx(ctx, rawTxHex, sigHex)
+	if err != nil {
+		logc.Errorf(ctx, "BuildSignedRawTx err: %v", err)
+		return err
+	}
+	err = l.chainRpc.SendTransaction(ctx, txWithSigHex)
+	if err != nil {
+		logc.Errorf(ctx, "SendTransaction err: %v", err)
+		return err
+	}
+	// todo update database
+	// tx.BlockHash = txHash
+	// tx.BlockNumber = big.NewInt(0)
+	//  tx.Status = constants.TxStatusSuccess
+	return l.UpdateRawTransaction(ctx, tx)
 
 }

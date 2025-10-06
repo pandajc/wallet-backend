@@ -95,11 +95,12 @@ func IsInternalTxType(txType TransactionType) bool {
 		txType == TxTypeCold2Hot || txType == TxTypeDepositFee
 }
 
-type SigAlgType string
+type SigAlg string
 
 const (
-	SigAlgTypeEcdsa SigAlgType = "ecdsa"
-	SigAlgTypeEddsa SigAlgType = "eddsa"
+	SigAlgEcdsa   SigAlg = "ECDSA"
+	SigAlgEddsa   SigAlg = "EDDSA"
+	SigAlgED25519 SigAlg = "ED25519"
 )
 
 type FeeDepositStatus string

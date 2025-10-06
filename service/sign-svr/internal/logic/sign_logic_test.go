@@ -182,7 +182,8 @@ func TestSignLogic_GenerateKeyPairs(t *testing.T) {
 		})
 
 		assert.NoError(t, err)
-		assert.True(t, resp.Success)
+		assert.NotNil(t, resp)
+		assert.Len(t, resp.PublicKeys, count)
 		mockDao.AssertExpectations(t)
 	})
 

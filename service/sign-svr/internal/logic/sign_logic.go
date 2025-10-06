@@ -94,7 +94,7 @@ func (s *SignLogic) BatchCreateSignatures(ctx context.Context, reqs []*sign.Sign
 		strategy, err := s.getStrategy(req.Algorithm)
 		if err != nil {
 			logc.Errorf(ctx, "failed to get signature strategy for algorithm %s: %v", req.Algorithm, err)
-			continue // 跳过不支持的算法
+			return nil, fmt.Errorf("failed to get signature strategy for algorithm %s: %w", req.Algorithm, err)
 		}
 
 		// 使用策略进行签名
@@ -170,7 +170,7 @@ func (s *SignLogic) GenerateKeyPairs(ctx context.Context, req *sign.GenerateKeyP
 
 	// 准备批量插入的数据
 	batchData := make(map[string][]byte, count*2)
-
+	var resData []string
 	for i := 0; i < int(count); i++ {
 		keyPair, err := strategy.GenerateKeyPair(ctx)
 		if err != nil {
@@ -180,6 +180,7 @@ func (s *SignLogic) GenerateKeyPairs(ctx context.Context, req *sign.GenerateKeyP
 
 		// 将公钥和私钥添加到批量数据中
 		batchData[keyPair.PublicKey] = []byte(keyPair.PrivateKey)
+		resData = append(resData, keyPair.PublicKey)
 	}
 
 	// 批量存储到数据库
@@ -189,6 +190,7 @@ func (s *SignLogic) GenerateKeyPairs(ctx context.Context, req *sign.GenerateKeyP
 	}
 
 	return &sign.GenerateKeyPairsResponse{
-		Success: true,
+		RequestId:  req.RequestId,
+		PublicKeys: resData,
 	}, nil
 }

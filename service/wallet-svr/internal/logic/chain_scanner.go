@@ -32,7 +32,7 @@ func (d *ChainScannerLogic) start(ctx context.Context) {
 		toBlockNum   = big.NewInt(0)
 	)
 	for i := fromBlockNum; i.Cmp(toBlockNum) <= 0; i.Add(i, big.NewInt(1)) {
-		transactions, err := d.chainClient.GetTransaction(ctx, i)
+		transactions, err := d.chainClient.GetTransactionsByBlockNum(ctx, i)
 		if err != nil {
 			logc.Errorf(ctx, "GetTransaction err: %v", err)
 		}
