@@ -7,6 +7,9 @@ import (
 	"wallet-backend/internal/constants"
 	"wallet-backend/service/wallet-svr/dao/model"
 	"wallet-backend/service/wallet-svr/dao/query"
+	"wallet-backend/service/wallet-svr/internal/chainrpc"
+	"wallet-backend/service/wallet-svr/internal/svc"
+	"wallet-backend/service/wallet-svr/pb/walletsvr"
 
 	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/logc"
@@ -15,13 +18,20 @@ import (
 
 type IAccountLogic interface {
 	GetByAddress(ctx context.Context, addr string) (*model.AddressTab, error)
+	ApplyAccounts(ctx context.Context, count int) ([]*walletsvr.ApplyAccountsResp_Account, error)
 }
 
 type AccountLogic struct {
+	svcCtx         *svc.ServiceContext
+	chainRpcClient chainrpc.IChainRpcClient
+	sigRPCClient   chainrpc.ISigRPCClient
 }
 
-func NewAccountLogic() IAccountLogic {
-	return &AccountLogic{}
+func NewAccountLogic(svcCtx *svc.ServiceContext) IAccountLogic {
+	return &AccountLogic{svcCtx: svcCtx} // todo
+	// chainRpcClient: svcCtx.ChainRpcClient,
+	// sigRPCClient: svcCtx.SigRpcClient
+
 }
 
 func (l *AccountLogic) GetByAddress(ctx context.Context, addr string) (*model.AddressTab, error) {
@@ -36,15 +46,28 @@ func (l *AccountLogic) GetByAddress(ctx context.Context, addr string) (*model.Ad
 	return addressTab, nil
 }
 
-func (l *AccountLogic) ApplyAddresses(ctx context.Context) error {
-	// todo rpc generate public key and private key
-	total := 100
+func (l *AccountLogic) ApplyAccounts(ctx context.Context, count int) (accounts []*walletsvr.ApplyAccountsResp_Account, err error) {
+	total := count
+	// todo determine algorithm by chain
+	alg := constants.SigAlgEcdsa
+	pubKeys, err := l.sigRPCClient.GenerateKeyPairs(ctx, total, alg)
+	if err != nil {
+		logc.Errorf(ctx, "ApplyAccounts call GenerateKeyPairs err: %v", err)
+		return nil, err
+	}
 	var addressTabs []*model.AddressTab
 	var balanceTabs []*model.BalanceTab
-	for i := 0; i < total; i++ {
-		// todo
-		addr := "0x" + "123"
-		pubKey := "0x123"
+
+	for _, pubKey := range pubKeys {
+		addr, err := l.chainRpcClient.EncodePublicKeyToAddress(ctx, pubKey)
+		if err != nil {
+			logc.Errorf(ctx, "ApplyAccounts call EncodePublicKeyToAddress err: %v", err)
+			return nil, err
+		}
+		accounts = append(accounts, &walletsvr.ApplyAccountsResp_Account{
+			Address: addr,
+			PubKey:  pubKey,
+		})
 		addressTabs = append(addressTabs, &model.AddressTab{
 			AddressType: constants.AddressTypeEOA.String(),
 			Address:     addr,
@@ -60,9 +83,8 @@ func (l *AccountLogic) ApplyAddresses(ctx context.Context) error {
 			UpdateTime:   nil,
 		})
 	}
-
-	dbBatchSize := 100
-	err := query.Q.Transaction(func(tx *query.Query) error {
+	dbBatchSize := total
+	err = query.Q.Transaction(func(tx *query.Query) error {
 		err := query.AddressTab.WithContext(ctx).CreateInBatches(addressTabs, dbBatchSize)
 		if err != nil {
 			logc.Errorf(ctx, "ApplyAddresses call AddressTab CreateInBatches err: %v", err)
@@ -75,5 +97,10 @@ func (l *AccountLogic) ApplyAddresses(ctx context.Context) error {
 		}
 		return nil
 	})
-	return err
+	if err != nil {
+		logc.Errorf(ctx, "ApplyAccounts call Transaction err: %v", err)
+		return nil, err
+	}
+	return accounts, err
+
 }

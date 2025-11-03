@@ -18,6 +18,8 @@ import (
 type ITransactionLogic interface {
 	CreateNoSignTransaction(ctx context.Context, tx *types.TransactionDTO) error
 	BatchCreateNoSignTransaction(ctx context.Context, txs []*types.TransactionDTO) error
+	// 添加提现接口声明
+	Withdraw(ctx context.Context, withdrawAddress string, tokenAddress string, amount *big.Int) error
 }
 
 type TransactionLogic struct {
@@ -71,25 +73,70 @@ func (l *TransactionLogic) getFeeInfo(ctx context.Context, tokenAddress string) 
 	return feeInfo.GasTipCapWithLevels.High, feeInfo.MaxFeePerGas, nil
 }
 
-func (l *TransactionLogic) UpdateRawTransaction(ctx context.Context, tx *types.TransactionDTO) error {
-	if tx.ID == 0 || len(tx.Hash) == 0 {
+func (l *TransactionLogic) UpdateRawTransaction(ctx context.Context, tx *model.TransactionRawTabPtr) error {
+	// 参数校验：ID和Hash不能同时为空
+	if tx.ID == nil && tx.Hash == nil {
 		return errors.New("transaction id or hash is empty")
 	}
+
+	// 构建查询条件
 	do := query.TransactionRawTab.WithContext(ctx)
-	if tx.ID > 0 {
-		do = do.Where(query.TransactionRawTab.ID.Eq(tx.ID))
-	} else if len(tx.Hash) > 0 {
-		do = do.Where(query.TransactionRawTab.Hash.Eq(tx.Hash))
+	if tx.ID != nil {
+		do = do.Where(query.TransactionRawTab.ID.Eq(*tx.ID))
+	} else if tx.Hash != nil {
+		do = do.Where(query.TransactionRawTab.Hash.Eq(*tx.Hash))
 	}
+
+	// 构建动态更新字段map
+	updateMap := make(map[string]interface{})
+
+	// 遍历所有指针字段，非空则加入更新
+	if tx.FromAddress != nil {
+		updateMap["from_address"] = *tx.FromAddress
+	}
+	if tx.ToAddress != nil {
+		updateMap["to_address"] = *tx.ToAddress
+	}
+	if tx.TokenAddress != nil {
+		updateMap["token_address"] = *tx.TokenAddress
+	}
+	if tx.Amount != nil {
+		updateMap["amount"] = *tx.Amount
+	}
+	if tx.GasLimit != nil {
+		updateMap["gas_limit"] = *tx.GasLimit
+	}
+	if tx.MaxFeePerGas != nil {
+		updateMap["max_fee_per_gas"] = *tx.MaxFeePerGas
+	}
+	if tx.MaxPriorityFeePerGas != nil {
+		updateMap["max_priority_fee_per_gas"] = *tx.MaxPriorityFeePerGas
+	}
+	if tx.TxSignHex != nil {
+		updateMap["tx_sign_hex"] = *tx.TxSignHex
+	}
+	if tx.Status != nil {
+		updateMap["status"] = *tx.Status
+	}
+	if tx.TxType != nil {
+		updateMap["tx_type"] = *tx.TxType
+	}
+	if tx.BlockHash != nil {
+		updateMap["block_hash"] = *tx.BlockHash
+	}
+	if tx.BlockNumber != nil {
+		updateMap["block_number"] = *tx.BlockNumber
+	}
+	if tx.Hash != nil {
+		updateMap["hash"] = *tx.Hash
+	}
+
+	// 强制更新时间戳为当前时间
 	now := time.Now()
-	_, err := do.Updates(model.TransactionRawTab{
-		Status:      string(tx.Status),
-		TxSignHex:   tx.TxSignHex,
-		Hash:        tx.Hash,
-		BlockHash:   tx.BlockHash,
-		BlockNumber: tx.BlockNumber,
-		UpdateTime:  &now,
-	})
+	updateMap["update_time"] = now
+
+	// 执行动态更新
+	_, err := do.Updates(updateMap)
 	return err
 }
 
@@ -143,17 +190,38 @@ func (l *TransactionLogic) BatchCreateNoSignTransaction(ctx context.Context, txs
 	return query.TransactionRawTab.WithContext(ctx).CreateInBatches(txRawModels, len(txRawModels))
 }
 
-func (l *TransactionLogic) SendRawTransaction(ctx context.Context, tx *types.TransactionDTO) error {
-	if tx.ID == 0 || len(tx.TxSignHex) == 0 {
-		return errors.New("transaction id or txSignHex is empty")
+func (l *TransactionLogic) GetRawTransaction(ctx context.Context, txID int64) (tx *model.TransactionRawTab, err error) {
+	tx, err = query.TransactionRawTab.WithContext(ctx).Where(query.TransactionRawTab.ID.Eq(txID)).First()
+	if err != nil {
+		logc.Errorf(ctx, "GetRawTransaction err: %v", err)
+		return nil, err
 	}
+	return tx, nil
+}
+
+func (l *TransactionLogic) SendRawTransaction(ctx context.Context, txID int64) error {
+	tx, err := l.GetRawTransaction(ctx, txID)
+	if err != nil {
+		logc.Errorf(ctx, "GetRawTransaction err: %v", err)
+		return err
+	}
+	if tx == nil {
+		return errors.New("transaction not found")
+	}
+	// 获取账户下一个nonce
+	nonce, err := l.chainRpc.GetAccountNextNonce(ctx, tx.FromAddress)
+	if err != nil {
+		logc.Errorf(ctx, "GetAccountNextNonce err: %v", err)
+		return err
+	}
+
 	rawTxHex, err := l.chainRpc.BuildRawTx(ctx, types.TransactionDTO{
 		FromAddress:  tx.FromAddress,
 		ToAddress:    tx.ToAddress,
 		TokenAddress: tx.TokenAddress,
-		Amount:       tx.Amount,
-		Nonce:        tx.Nonce,
-		GasLimit:     tx.GasLimit,
+		Amount:       tx.Amount.BigInt(),
+		Nonce:        nonce,
+		GasLimit:     int64(tx.GasLimit),
 	})
 	if err != nil {
 		logc.Errorf(ctx, "BuildRawTx err: %v", err)
@@ -174,10 +242,21 @@ func (l *TransactionLogic) SendRawTransaction(ctx context.Context, tx *types.Tra
 		logc.Errorf(ctx, "SendTransaction err: %v", err)
 		return err
 	}
-	// todo update database
-	// tx.BlockHash = txHash
-	// tx.BlockNumber = big.NewInt(0)
-	//  tx.Status = constants.TxStatusSuccess
-	return l.UpdateRawTransaction(ctx, tx)
+	status := string(constants.TxStatusBroadcasted)
+	txp := &model.TransactionRawTabPtr{
+		ID:        &tx.ID,
+		TxSignHex: &txWithSigHex,
+		Status:    &status,
+	}
+	return l.UpdateRawTransaction(ctx, txp)
+}
 
+func (l *TransactionLogic) Withdraw(ctx context.Context, withdrawAddress string, tokenAddress string, amount *big.Int) error {
+	tx := &types.TransactionDTO{
+		ToAddress:    withdrawAddress,
+		TokenAddress: tokenAddress,
+		Amount:       amount,
+		Txtype:       constants.TxTypeWithdraw,
+	}
+	return l.CreateNoSignTransaction(ctx, tx)
 }

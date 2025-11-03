@@ -17,4 +17,6 @@ type IChainRpcClient interface {
 	BuildRawTx(ctx context.Context, txParam types.TransactionDTO) (rawTx string, err error)
 	BuildSignedRawTx(ctx context.Context, rawTx string, sig string) (txWithSig string, txHash string, err error)
 	SendTransaction(ctx context.Context, rawTxWithSig string) error
+	EncodePublicKeyToAddress(ctx context.Context, publicKey string) (string, error)
+	GetAccountNextNonce(ctx context.Context, address string) (uint64, error)
 }

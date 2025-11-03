@@ -2,8 +2,9 @@
 
 
 ```
-goctl rpc protoc greet.proto --go_out=./pb --go-grpc_out=./pb --zrpc_out=../greet --client=true
+goctl rpc protoc wallet.proto --go_out=./ --go-grpc_out=./ --zrpc_out=./server --client=true -m  
 ```
 
 
 protoc --go_out=./sign --go_opt=paths=source_relative --go-grpc_out=./sign --go-grpc_opt=paths=source_relative sign.proto
+

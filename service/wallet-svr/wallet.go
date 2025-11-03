@@ -6,8 +6,9 @@ import (
 
 	"wallet-backend/service/wallet-svr/internal/config"
 	"wallet-backend/service/wallet-svr/internal/server"
+
 	"wallet-backend/service/wallet-svr/internal/svc"
-	"wallet-backend/service/wallet-svr/pb/greet"
+	"wallet-backend/service/wallet-svr/pb/walletsvr"
 
 	"github.com/zeromicro/go-zero/core/conf"
 	"github.com/zeromicro/go-zero/core/service"
@@ -16,7 +17,7 @@ import (
 	"google.golang.org/grpc/reflection"
 )
 
-var configFile = flag.String("f", "etc/greet.yaml", "the config file")
+var configFile = flag.String("f", "etc/wallet.yaml", "the config file")
 
 func main() {
 	flag.Parse()
@@ -26,7 +27,8 @@ func main() {
 	ctx := svc.NewServiceContext(c)
 
 	s := zrpc.MustNewServer(c.RpcServerConf, func(grpcServer *grpc.Server) {
-		greet.RegisterGreetServer(grpcServer, server.NewGreetServer(ctx))
+
+		walletsvr.RegisterWalletServiceServer(grpcServer, server.NewWalletServiceServer(ctx))
 
 		if c.Mode == service.DevMode || c.Mode == service.TestMode {
 			reflection.Register(grpcServer)

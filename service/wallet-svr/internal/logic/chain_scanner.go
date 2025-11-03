@@ -8,50 +8,99 @@ import (
 	"wallet-backend/service/wallet-svr/dao/model"
 	"wallet-backend/service/wallet-svr/internal/chainrpc"
 	"wallet-backend/service/wallet-svr/internal/svc"
+	"wallet-backend/service/wallet-svr/internal/types"
 
 	"github.com/zeromicro/go-zero/core/logc"
 )
 
 type ChainScannerLogic struct {
 	svcCtx       *svc.ServiceContext
-	chainClient  *chainrpc.ETHClient
+	chainClient  chainrpc.IChainRpcClient
 	addressLogic IAddressLogic
+	blockLogic   IBlockLogic
+	TxChan       chan []*types.Transaction // 新增：交易批处理通道
 }
 
-func NewChainScannerLogic(svcCtx *svc.ServiceContext) *ChainScannerLogic {
+func NewChainScannerLogic(svcCtx *svc.ServiceContext, addressLogic IAddressLogic, blockLogic IBlockLogic,
+	chainClient chainrpc.IChainRpcClient) *ChainScannerLogic {
+
 	return &ChainScannerLogic{
-		svcCtx:       svcCtx,
-		addressLogic: NewAddressLogic(),
+		svcCtx: svcCtx,
+		// addressLogic: svcCtx.AddressLogic,
+		// blockLogic:   svcCtx.BlockLogic,
+		// chainClient:  svcCtx.ChainRpcClient.(*chainrpc.ETHClient),
+		TxChan: make(chan []*types.Transaction, 100), // 初始化带缓冲通道
 	}
 }
 
-func (d *ChainScannerLogic) start(ctx context.Context) {
+func (d *ChainScannerLogic) StartScanTask(ctx context.Context) {
 	logc.Infof(ctx, "ChainScannerLogic start")
-	var (
-		fromBlockNum = big.NewInt(0)
-		toBlockNum   = big.NewInt(0)
-	)
-	for i := fromBlockNum; i.Cmp(toBlockNum) <= 0; i.Add(i, big.NewInt(1)) {
-		transactions, err := d.chainClient.GetTransactionsByBlockNum(ctx, i)
-		if err != nil {
-			logc.Errorf(ctx, "GetTransaction err: %v", err)
-		}
-		for _, tx := range transactions {
-			logc.Info(ctx, tx)
-			big.NewInt(0)
-			from := tx.From
-			to := tx.To
-			fromAddressTab, toAddressTab, err := d.GetFromAndToAddressTab(ctx, from, to)
-			if err != nil {
-				// todo
-				continue
-			}
-			txType := d.DeterminTxType(fromAddressTab, toAddressTab)
-			if txType == constants.TxTypeUnKnow {
-				continue
-			}
 
+	// 启动交易批处理协程（消费者）
+	go d.consumeTransactionBatches(ctx)
+
+	// 定时任务开始
+	lastBlockFromDB, err := d.blockLogic.GetLatestBlock(ctx)
+	if err != nil {
+		logc.Errorf(ctx, "GetLatestBlock err: %v", err)
+		return
+	}
+	latestBlockNum, err := d.chainClient.GetBlockNum(ctx)
+	if err != nil {
+		logc.Errorf(ctx, "GetBlockNum err: %v", err)
+		return
+	}
+	// todo config confirmations
+
+	confirmations := 6
+	latestConfirmedBlockNum := latestBlockNum - uint64(confirmations) - 1
+	fromBlockNum := int64(latestConfirmedBlockNum)
+	toBlockNum := int64(latestConfirmedBlockNum)
+	if lastBlockFromDB != nil {
+		toBlockNum = int64(lastBlockFromDB.BlockNumber + 1)
+	}
+
+	for i := fromBlockNum; i <= toBlockNum; i++ {
+		transactions, err := d.chainClient.GetTransactionsByBlockNum(ctx, big.NewInt(i))
+
+		if err != nil {
+			logc.Errorf(ctx, "GetTransaction break, err: %v", err)
+			break
 		}
+
+		// 将整批交易发送到通道（生产者）
+		d.TxChan <- transactions
+	}
+}
+
+// 新增：消费通道中的交易批数据
+func (d *ChainScannerLogic) consumeTransactionBatches(ctx context.Context) {
+	for txBatch := range d.TxChan {
+		d.processTransactionsBatch(ctx, txBatch)
+	}
+}
+
+// 新增：处理单批交易
+func (d *ChainScannerLogic) processTransactionsBatch(ctx context.Context, txs []*types.Transaction) {
+	for _, tx := range txs {
+		logc.Infof(ctx, "processTransactionsBatch, tx: %v", tx)
+
+		from := tx.From
+		to := tx.To
+		fromAddressTab, toAddressTab, err := d.GetFromAndToAddressTab(ctx, from, to)
+		if err != nil {
+			logc.Errorf(ctx, "GetFromAndToAddressTab err: %v, from address: %v, to address: %v", err, from, to)
+			continue
+		}
+		txType := d.DeterminTxType(fromAddressTab, toAddressTab)
+		if txType == constants.TxTypeUnKnow {
+			continue
+		}
+		if txType == constants.TxTypeAbnormal {
+			logc.Errorf(ctx, "Abnormal transaction, from address: %v, to address: %v, tx hash: %v", from, to, tx.Hash)
+			continue
+		}
+
 	}
 }
 

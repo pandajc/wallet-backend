@@ -308,3 +308,14 @@ func (s *SolanaClient) GetTransactionReceipt(ctx context.Context, tx *types.Tran
 
 	return nil
 }
+
+// EncodePublicKeyToAddress implements IChainRpcClient.
+func (s *SolanaClient) EncodePublicKeyToAddress(ctx context.Context, publicKey string) (string, error) {
+	return base58.Encode([]byte(publicKey)), nil
+}
+
+// GetAccountNextNonce implements IChainRpcClient.
+func (s *SolanaClient) GetAccountNextNonce(ctx context.Context, address string) (uint64, error) {
+	// todo
+	return 0, nil
+}

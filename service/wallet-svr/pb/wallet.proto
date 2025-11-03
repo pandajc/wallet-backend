@@ -1,0 +1,48 @@
+syntax = "proto3";
+
+package walletsvr;
+option go_package = "./walletsvr";
+
+// Withdraw请求消息
+message WithdrawReq {
+  string address = 1;  // 提现地址
+  string amount = 2;   // 提现金额
+  string token = 3;    // 代币类型（可选，空表示主币）
+}
+
+// Withdraw响应消息
+message WithdrawResp {
+ int32 code = 1;
+ string msg = 2;
+ Data data = 3;
+ message Data {
+    string tx_hash = 1; // 交易哈希（如果成功）
+ }
+}
+
+// ApplyAccounts请求消息
+message ApplyAccountsReq {
+  int32 count = 1;       // 申请账户数量
+}
+
+// ApplyAccounts响应消息
+message ApplyAccountsResp {
+    int32 code = 1;  
+    string msg = 2;
+    repeated Account data = 3;
+    message Account {
+        string address = 1;  // 生成的地址
+        string pub_key = 2;  // 公钥
+    }
+}
+
+
+
+// 钱包服务定义
+service WalletService {
+  // 提现接口
+  rpc Withdraw(WithdrawReq) returns (WithdrawResp);
+  
+  // 申请账户接口
+  rpc ApplyAccounts(ApplyAccountsReq) returns (ApplyAccountsResp);
+}
