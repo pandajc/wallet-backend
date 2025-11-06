@@ -27,11 +27,13 @@ type AccountLogic struct {
 	sigRPCClient   chainrpc.ISigRPCClient
 }
 
-func NewAccountLogic(svcCtx *svc.ServiceContext) IAccountLogic {
-	return &AccountLogic{svcCtx: svcCtx} // todo
-	// chainRpcClient: svcCtx.ChainRpcClient,
-	// sigRPCClient: svcCtx.SigRpcClient
-
+func NewAccountLogic(svcCtx *svc.ServiceContext, chainClient chainrpc.IChainRpcClient,
+	sigRpcClient chainrpc.ISigRPCClient) IAccountLogic {
+	return &AccountLogic{
+		svcCtx:         svcCtx,
+		chainRpcClient: chainClient,
+		sigRPCClient:   sigRpcClient,
+	}
 }
 
 func (l *AccountLogic) GetByAddress(ctx context.Context, addr string) (*model.AddressTab, error) {

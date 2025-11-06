@@ -18,10 +18,21 @@ type Transaction struct {
 	From         string   // 交易者
 	To           string   // 接收者
 	Status       uint     // 状态（0：未完成，1：已完成）
-	ContractAddr string   // 合约地址
+	TokenAddress string   // 合约地址
 	Amount       *big.Int // 交易额
 	IsToken      bool
 	// GasFee       *big.Int // gas费
+	// GasPrice *big.Int // 每单位gas价格
+	Nonce uint64 // 交易nonce
+}
+
+type TransactionConfirmed struct {
+	BlockNumber       *big.Int // 区块号
+	BlockHash         string   // 区块哈希
+	Hash              string   // 交易hash
+	Status            uint     // 状态（0：未完成，1：已完成）
+	GasUsed           *big.Int // gas消耗
+	EffectiveGasPrice *big.Int // 有效gas价格，包含小费
 }
 
 type FeeInfo struct {
@@ -56,4 +67,5 @@ type TransactionDTO struct {
 	Hash                 string
 	BlockHash            string
 	BlockNumber          int64
+	Fee                  *big.Int
 }

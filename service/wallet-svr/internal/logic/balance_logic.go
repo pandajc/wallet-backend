@@ -8,12 +8,12 @@ import (
 	"wallet-backend/internal/constants"
 	"wallet-backend/service/wallet-svr/dao/model"
 	"wallet-backend/service/wallet-svr/dao/query"
+	"wallet-backend/service/wallet-svr/internal/svc"
 
 	"github.com/shopspring/decimal"
 
 	"gorm.io/gen"
 	"gorm.io/gen/field"
-	"gorm.io/gorm"
 )
 
 type IBalanceLogic interface {
@@ -21,12 +21,16 @@ type IBalanceLogic interface {
 		addressTypes []constants.AddressType, feeDepositStatuses []constants.FeeDepositStatus) (list []*model.BalanceTab, err error)
 	UpsertBalanceByAddressAndToken(ctx context.Context, address, tokenAddress string, addressType constants.AddressType, diff decimal.Decimal) error
 	ListBalanceByAddress(ctx context.Context, address string, offset, limit int) (list []*model.BalanceTab, err error)
+	DecreaseLockBalance(ctx context.Context, address, tokenAddress string, amount decimal.Decimal) error
+	RollbackLockBalance(ctx context.Context, address, tokenAddress string, amount decimal.Decimal) error
 }
 
-type BalanceLogic struct{}
+type BalanceLogic struct {
+	svcCtx *svc.ServiceContext
+}
 
-func NewBalanceLogic() IBalanceLogic {
-	return &BalanceLogic{}
+func NewBalanceLogic(svcCtx *svc.ServiceContext) IBalanceLogic {
+	return &BalanceLogic{svcCtx: svcCtx}
 }
 
 func (l *BalanceLogic) ListBalanceByAddressType(ctx context.Context, offset, limit int,
@@ -53,10 +57,9 @@ func (l *BalanceLogic) ListBalanceByAddressType(ctx context.Context, offset, lim
 	return bt.WithContext(ctx).LeftJoin(query.AddressTab, joinOnConds...).Where(conds...).Limit(limit).Offset(offset).Find()
 }
 
-func (l *BalanceLogic) UpsertBalanceByAddressAndToken(ctx context.Context, address, tokenAddress string, addressType constants.AddressType, diff decimal.Decimal) error {
-	// todo
-	var db *gorm.DB
-
+func (l *BalanceLogic) UpsertBalanceByAddressAndToken(ctx context.Context, address, tokenAddress string, addressType constants.AddressType,
+	diff decimal.Decimal) error {
+	db := l.svcCtx.DB
 	now := time.Now()
 
 	// 校验当记录不存在时，balanceDiff 不应该是负数
@@ -115,4 +118,80 @@ func (l *BalanceLogic) UpsertBalanceByAddressAndToken(ctx context.Context, addre
 func (l *BalanceLogic) ListBalanceByAddress(ctx context.Context, address string, offset, limit int) (list []*model.BalanceTab, err error) {
 	bt := query.BalanceTab
 	return bt.WithContext(ctx).Where(bt.Address.Eq(address)).Limit(limit).Offset(offset).Find()
+}
+
+func (l *BalanceLogic) DecreaseLockBalance(ctx context.Context, address, tokenAddress string, amount decimal.Decimal) error {
+	// 校验amount不能为负数
+	if amount.IsNegative() {
+		return fmt.Errorf("amount cannot be negative")
+	}
+
+	bt := query.BalanceTab
+	// 查询当前记录
+	balance, err := bt.WithContext(ctx).Where(
+		bt.Address.Eq(address),
+		bt.TokenAddress.Eq(tokenAddress),
+	).First()
+
+	if err != nil {
+		return err
+	}
+
+	if balance == nil {
+		return fmt.Errorf("balance record does not exist")
+	}
+
+	// 校验lock_balance是否足够
+	if balance.LockBalance.LessThan(amount) {
+		return fmt.Errorf("insufficient lock balance")
+	}
+
+	// 更新lock_balance
+	_, err = bt.WithContext(ctx).Where(
+		bt.Address.Eq(address),
+		bt.TokenAddress.Eq(tokenAddress),
+	).Update(bt.LockBalance, balance.LockBalance.Sub(amount))
+
+	return err
+}
+
+func (l *BalanceLogic) RollbackLockBalance(ctx context.Context, address, tokenAddress string, amount decimal.Decimal) error {
+	// 校验amount不能为负数
+	if amount.IsNegative() {
+		return fmt.Errorf("amount cannot be negative")
+	}
+	db := l.svcCtx.DB
+
+	bt := query.BalanceTab
+	// 查询当前记录
+	balance, err := bt.WithContext(ctx).Where(
+		bt.Address.Eq(address),
+		bt.TokenAddress.Eq(tokenAddress),
+	).First()
+
+	if err != nil {
+		return err
+	}
+
+	if balance == nil {
+		return fmt.Errorf("balance record does not exist")
+	}
+
+	// 校验lock_balance是否足够
+	if balance.LockBalance.LessThan(amount) {
+		return fmt.Errorf("insufficient lock balance")
+	}
+
+	// 使用原生SQL更新lock_balance和balance
+	sql := `
+		UPDATE balance_tab 
+		SET lock_balance = lock_balance - ?, 
+		    balance = balance + ?,
+		    update_time = ?
+		WHERE address = ? AND token_address = ?
+	`
+
+	now := time.Now()
+	result := db.Exec(sql, amount, amount, now, address, tokenAddress)
+	return result.Error
 }

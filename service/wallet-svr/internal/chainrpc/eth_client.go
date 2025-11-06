@@ -75,7 +75,7 @@ func (e *ETHClient) GetTransactionsByBlockNum(ctx context.Context, blockNum *big
 		}
 		to := tx.To().Hex()
 		amount := tx.Value()
-		var contractAddr string
+		var tokenAddr string
 
 		isERC20, toAccountAddr, amountVal, err := e.checkAndParseERC20InputData(hexutil.Encode(tx.Data()))
 		if err != nil {
@@ -85,8 +85,9 @@ func (e *ETHClient) GetTransactionsByBlockNum(ctx context.Context, blockNum *big
 		if isERC20 {
 			to = toAccountAddr
 			amount = amountVal
-			contractAddr = tx.To().Hex()
+			tokenAddr = tx.To().Hex()
 		}
+
 		transactions = append(transactions, &types.Transaction{
 			BlockNumber:  blockNum,
 			BlockHash:    block.Hash().Hex(),
@@ -94,8 +95,11 @@ func (e *ETHClient) GetTransactionsByBlockNum(ctx context.Context, blockNum *big
 			From:         sender.Hex(),
 			To:           to,
 			Amount:       amount,
-			ContractAddr: contractAddr,
+			TokenAddress: tokenAddr,
 			IsToken:      isERC20,
+			// GasPrice:     tx.GasPrice(),
+			// Gas:          big.NewInt(int64(tx.Gas())),
+			Nonce: tx.Nonce(),
 		})
 
 	}
@@ -116,8 +120,19 @@ func (e *ETHClient) checkAndParseERC20InputData(inputData string) (bool, string,
 }
 
 // GetTransactionReceipt implements IChainRpcClient.
-func (e *ETHClient) GetTransactionReceipt(ctx context.Context, tx *types.Transaction) error {
-	panic("unimplemented")
+func (e *ETHClient) GetTransactionReceipt(ctx context.Context, txHash string) (*types.TransactionConfirmed, error) {
+	receipt, err := e.client.TransactionReceipt(ctx, common.HexToHash(txHash))
+	if err != nil {
+		return nil, err
+	}
+	return &types.TransactionConfirmed{
+		BlockNumber:       receipt.BlockNumber,
+		BlockHash:         receipt.BlockHash.Hex(),
+		Hash:              txHash,
+		Status:            uint(receipt.Status),
+		GasUsed:           big.NewInt(int64(receipt.GasUsed)),
+		EffectiveGasPrice: receipt.EffectiveGasPrice,
+	}, nil
 }
 
 func (e *ETHClient) GetFeeInfo(ctx context.Context) (*types.FeeInfo, error) {

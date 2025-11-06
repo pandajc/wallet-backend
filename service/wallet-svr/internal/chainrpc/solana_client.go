@@ -138,7 +138,7 @@ func (s *SolanaClient) GetTransactionsByBlockNum(ctx context.Context, blockNum *
 			From:         from,
 			To:           to,
 			Amount:       amount,
-			ContractAddr: "",
+			TokenAddress: "",
 			IsToken:      isToken,
 		}
 		transactions = append(transactions, transaction)
@@ -260,53 +260,57 @@ func (s *SolanaClient) SendTransaction(ctx context.Context, rawTxWithSigEncoded 
 }
 
 // GetTransactionReceipt implements IChainRpcClient.
-func (s *SolanaClient) GetTransactionReceipt(ctx context.Context, tx *types.Transaction) error {
+func (s *SolanaClient) GetTransactionReceipt(ctx context.Context, hash string) (*types.TransactionConfirmed, error) {
 	// 在Solana中，交易确认信息可以通过GetSignatureStatuses获取
 	// 解析交易签名
-	signature, err := solana.SignatureFromBase58(tx.Hash)
+	signature, err := solana.SignatureFromBase58(hash)
 	if err != nil {
-		return fmt.Errorf("failed to parse signature: %w", err)
+		return nil, fmt.Errorf("failed to parse signature: %w", err)
 	}
 
 	// 获取交易状态
 	statuses, err := s.client.GetSignatureStatuses(ctx, false, signature)
 	if err != nil {
-		return fmt.Errorf("failed to get signature statuses: %w", err)
+		return nil, fmt.Errorf("failed to get signature statuses: %w", err)
+
 	}
 
 	// 检查返回结果是否有效
 	if statuses == nil || statuses.Value == nil {
-		return fmt.Errorf("invalid signature status response")
+		return nil, fmt.Errorf("invalid signature status response")
 	}
-
+	var txStatus uint
 	// 更新交易状态
 	if len(statuses.Value) > 0 && statuses.Value[0] != nil {
 		status := statuses.Value[0]
 		if status.ConfirmationStatus != "" {
 			// 根据确认状态设置交易状态
 			switch status.ConfirmationStatus {
+			// todo ? 确认状态是否包含已确认和已最终确定
 			case rpc.ConfirmationStatusConfirmed, rpc.ConfirmationStatusFinalized:
 				// 交易已确认或已最终确定
-				tx.Status = 1
+				txStatus = 1
 			default:
 				// 交易未确认
-				tx.Status = 0
+				txStatus = 0
 			}
 		} else if status.Err == nil {
 			// 兼容旧版本，如果没有确认状态但没有错误，则认为交易成功
-			tx.Status = 1
+			txStatus = 1
 		} else {
 			// 交易失败
-			tx.Status = 0
+			txStatus = 0
 			// 记录具体的错误信息用于调试
 			fmt.Printf("Transaction failed: %v\n", status.Err)
 		}
 	} else {
 		// 交易状态未知
-		return fmt.Errorf("transaction status not found")
+		return nil, fmt.Errorf("transaction status not found")
 	}
 
-	return nil
+	return &types.TransactionConfirmed{
+		Status: txStatus,
+	}, nil
 }
 
 // EncodePublicKeyToAddress implements IChainRpcClient.

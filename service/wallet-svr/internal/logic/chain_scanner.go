@@ -14,21 +14,27 @@ import (
 )
 
 type ChainScannerLogic struct {
-	svcCtx       *svc.ServiceContext
-	chainClient  chainrpc.IChainRpcClient
-	addressLogic IAddressLogic
-	blockLogic   IBlockLogic
-	TxChan       chan []*types.Transaction // 新增：交易批处理通道
+	svcCtx           *svc.ServiceContext
+	chainClient      chainrpc.IChainRpcClient
+	addressLogic     IAddressLogic
+	blockLogic       IBlockLogic
+	transactionLogic ITransactionLogic
+	TxChan           chan []*types.Transaction // 新增：交易批处理通道
 }
 
-func NewChainScannerLogic(svcCtx *svc.ServiceContext, addressLogic IAddressLogic, blockLogic IBlockLogic,
-	chainClient chainrpc.IChainRpcClient) *ChainScannerLogic {
+func NewChainScannerLogic(svcCtx *svc.ServiceContext,
+	chainClient chainrpc.IChainRpcClient,
+	addressLogic IAddressLogic,
+	blockLogic IBlockLogic,
+	transactionLogic ITransactionLogic) *ChainScannerLogic {
 
 	return &ChainScannerLogic{
-		svcCtx: svcCtx,
-		// addressLogic: svcCtx.AddressLogic,
-		// blockLogic:   svcCtx.BlockLogic,
-		// chainClient:  svcCtx.ChainRpcClient.(*chainrpc.ETHClient),
+		svcCtx:           svcCtx,
+		chainClient:      chainClient,
+		addressLogic:     addressLogic,
+		blockLogic:       blockLogic,
+		transactionLogic: transactionLogic,
+		// config chan size
 		TxChan: make(chan []*types.Transaction, 100), // 初始化带缓冲通道
 	}
 }
@@ -94,13 +100,34 @@ func (d *ChainScannerLogic) processTransactionsBatch(ctx context.Context, txs []
 		}
 		txType := d.DeterminTxType(fromAddressTab, toAddressTab)
 		if txType == constants.TxTypeUnKnow {
+			logc.Infof(ctx, "UnKnow transaction, from address: %v, to address: %v, tx hash: %v", from, to, tx.Hash)
 			continue
 		}
 		if txType == constants.TxTypeAbnormal {
 			logc.Errorf(ctx, "Abnormal transaction, from address: %v, to address: %v, tx hash: %v", from, to, tx.Hash)
 			continue
 		}
+		// 检查交易是否已确认
+		confirmed, err := d.chainClient.GetTransactionReceipt(ctx, tx.Hash)
+		if err != nil {
+			logc.Errorf(ctx, "GetTransactionReceipt err: %v, tx hash: %v", err, tx.Hash)
+			continue
+		}
+		if confirmed.Status == 0 {
+			logc.Infof(ctx, "Transaction not confirmed, tx hash: %v", tx.Hash)
+			continue
+		}
 
+		suc, err := d.transactionLogic.UpdateRawTxStatusAndCreateTx(ctx, tx, confirmed)
+		if err != nil {
+			// todo retry
+			logc.Errorf(ctx, "UpdateRawTxStatusAndCreateTx err: %v, tx hash: %v", err, tx.Hash)
+			continue
+		}
+		if !suc {
+			logc.Infof(ctx, "Transaction has updated before, tx hash: %v", tx.Hash)
+			continue
+		}
 	}
 }
 

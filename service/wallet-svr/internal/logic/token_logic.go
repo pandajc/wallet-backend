@@ -23,7 +23,7 @@ type TokenLogic struct {
 func NewTokenLogic(svcCtx *svc.ServiceContext) ITokenLogic {
 	return &TokenLogic{
 		svcCtx:     svcCtx,
-		tokenCache: cache.New(1*time.Hour, 2*time.Hour),
+		tokenCache: cache.New(time.Minute, time.Hour),
 	}
 }
 

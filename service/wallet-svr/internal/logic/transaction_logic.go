@@ -9,6 +9,7 @@ import (
 	"wallet-backend/service/wallet-svr/dao/model"
 	"wallet-backend/service/wallet-svr/dao/query"
 	"wallet-backend/service/wallet-svr/internal/chainrpc"
+	"wallet-backend/service/wallet-svr/internal/svc"
 	"wallet-backend/service/wallet-svr/internal/types"
 
 	"github.com/shopspring/decimal"
@@ -18,17 +19,24 @@ import (
 type ITransactionLogic interface {
 	CreateNoSignTransaction(ctx context.Context, tx *types.TransactionDTO) error
 	BatchCreateNoSignTransaction(ctx context.Context, txs []*types.TransactionDTO) error
-	// 添加提现接口声明
 	Withdraw(ctx context.Context, withdrawAddress string, tokenAddress string, amount *big.Int) error
+	UpdateRawTxStatusAndCreateTx(ctx context.Context,
+		tx *types.Transaction, confirmed *types.TransactionConfirmed) (bool, error)
 }
 
 type TransactionLogic struct {
+	svcCtx   *svc.ServiceContext
 	chainRpc chainrpc.IChainRpcClient
 	sigRpc   chainrpc.ISigRPCClient
 }
 
-func NewTransactionLogic() ITransactionLogic {
-	return &TransactionLogic{}
+func NewTransactionLogic(svcCtx *svc.ServiceContext, chainClient chainrpc.IChainRpcClient,
+	sigRpcClient chainrpc.ISigRPCClient) ITransactionLogic {
+	return &TransactionLogic{
+		svcCtx:   svcCtx,
+		chainRpc: chainClient,
+		sigRpc:   sigRpcClient,
+	}
 }
 
 func (l *TransactionLogic) CreateNoSignTransaction(ctx context.Context, tx *types.TransactionDTO) error {
@@ -259,4 +267,76 @@ func (l *TransactionLogic) Withdraw(ctx context.Context, withdrawAddress string,
 		Txtype:       constants.TxTypeWithdraw,
 	}
 	return l.CreateNoSignTransaction(ctx, tx)
+}
+
+// 新增方法：在事务中同时更新原始交易记录状态并创建交易记录
+func (l *TransactionLogic) UpdateRawTxStatusAndCreateTx(ctx context.Context, tx *types.Transaction,
+	confirmed *types.TransactionConfirmed) (bool, error) {
+	noRowsAffectedErr := errors.New("no-rows-affected")
+
+	f := func(txQuery *query.Query) error {
+
+		logc.Infof(ctx, "CreateTransactionRecord tx: %v, confirmed: %v", tx, confirmed)
+		if tx == nil || confirmed == nil {
+			return errors.New("transaction or confirmed is nil")
+		}
+
+		// 更新原始交易记录状态
+		// 构建查询条件：hash存在且status不为"1"
+		do := txQuery.TransactionRawTab.WithContext(ctx).Where(txQuery.TransactionRawTab.Hash.Eq(confirmed.Hash)).Where(txQuery.TransactionRawTab.Status.Neq("1"))
+
+		// 构建更新字段map
+		updateMap := make(map[string]interface{})
+		updateMap["status"] = confirmed.Status
+		updateMap["update_time"] = time.Now()
+
+		// 执行带条件的更新
+		result, err := do.Updates(updateMap)
+		if err != nil {
+			logc.Errorf(ctx, "UpdateRawTransactionWithCondition update err: %v", err)
+			return err
+		}
+
+		// 检查影响行数
+		if result.RowsAffected == 0 {
+			logc.Infof(ctx, "UpdateRawTransactionWithCondition no rows affected, hash: %s, status: %v", confirmed.Hash, confirmed.Status)
+			return noRowsAffectedErr // 影响行数为0，直接返回
+		}
+
+		logc.Infof(ctx, "UpdateRawTransactionWithCondition updated rows: %d, hash: %s", result.RowsAffected, confirmed.Hash)
+
+		// 创建交易记录
+
+		gasFee := new(big.Int).Mul(confirmed.GasUsed, confirmed.EffectiveGasPrice)
+
+		txModel := &model.TransactionTab{
+			BlockHash:    tx.BlockHash,
+			BlockNumber:  tx.BlockNumber.Int64(),
+			Hash:         tx.Hash,
+			FromAddress:  tx.From,
+			ToAddress:    tx.To,
+			TokenAddress: tx.TokenAddress,
+			Fee:          decimal.NewFromBigInt(gasFee, 0),
+			Amount:       decimal.NewFromBigInt(tx.Amount, 0),
+			Status:       string(confirmed.Status),
+			// TxType:       string(tx.Txtype),
+			CreateTime: time.Now(),
+		}
+
+		logc.Infof(ctx, "CreateTransactionRecord txModel: %v", txModel)
+		err = txQuery.TransactionTab.WithContext(ctx).Create(txModel)
+		if err != nil {
+			logc.Errorf(ctx, "CreateTransactionRecord err: %v", err)
+			return err
+		}
+		return nil
+	}
+	err := query.Q.Transaction(f)
+	if err != nil {
+		if errors.Is(err, noRowsAffectedErr) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
 }
