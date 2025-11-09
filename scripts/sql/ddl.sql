@@ -1,4 +1,4 @@
--- public.addresse_tab definition
+-- addresse_tab definition
 
 -- Drop table
 
@@ -14,11 +14,11 @@ CREATE TABLE addresse_tab (
 	CONSTRAINT addresse_tab_address_type_check CHECK ((address_type = ANY (ARRAY['eoa'::bpchar, 'collect'::bpchar, 'withdraw'::bpchar, 'fee'::bpchar, 'cold'::bpchar]))) NOT VALID,
 	CONSTRAINT addresse_tab_pkey PRIMARY KEY (id)
 );
-CREATE INDEX idx_address_tab_address ON public.addresse_tab USING btree (address);
-CREATE INDEX idx_address_tab_address_type ON public.addresse_tab USING btree (address_type);
+CREATE INDEX idx_address_tab_address ON addresse_tab USING btree (address);
+CREATE INDEX idx_address_tab_address_type ON addresse_tab USING btree (address_type);
 
 
--- public.balance_tab definition
+-- balance_tab definition
 
 -- Drop table
 
@@ -38,12 +38,12 @@ CREATE TABLE balance_tab (
 	CONSTRAINT balance_tab_balance_check CHECK ((balance >= (0)::numeric)),
 	CONSTRAINT balance_tab_pkey PRIMARY KEY (id)
 );
-CREATE INDEX idx_balance_tab_address ON public.balance_tab USING btree (address);
-CREATE INDEX idx_balance_tab_address_type ON public.balance_tab USING btree (address_type);
-CREATE INDEX idx_balance_tab_token_address ON public.balance_tab USING btree (token_address);
+CREATE INDEX idx_balance_tab_address ON balance_tab USING btree (address);
+CREATE INDEX idx_balance_tab_address_type ON balance_tab USING btree (address_type);
+CREATE INDEX idx_balance_tab_token_address ON balance_tab USING btree (token_address);
 
 
--- public.block_tab definition
+-- block_tab definition
 
 -- Drop table
 
@@ -61,11 +61,11 @@ CREATE TABLE block_tab (
 	CONSTRAINT block_tab_pkey PRIMARY KEY (hash),
 	CONSTRAINT block_tab_timestamp_check CHECK (("timestamp" > 0))
 );
-CREATE INDEX idx_block_tab_block_number ON public.block_tab USING btree (block_number);
-CREATE INDEX idx_block_tab_timestamp ON public.block_tab USING btree ("timestamp");
+CREATE INDEX idx_block_tab_block_number ON block_tab USING btree (block_number);
+CREATE INDEX idx_block_tab_timestamp ON block_tab USING btree ("timestamp");
 
 
--- public.token_tab definition
+-- token_tab definition
 
 -- Drop table
 
@@ -82,10 +82,10 @@ CREATE TABLE token_tab (
 	CONSTRAINT token_tab_pkey PRIMARY KEY (id),
 	CONSTRAINT token_tab_token_address_key UNIQUE (token_address)
 );
-CREATE INDEX token_tab_token_address ON public.token_tab USING btree (token_address);
+CREATE INDEX token_tab_token_address ON token_tab USING btree (token_address);
 
 
--- public.transaction_raw_tab definition
+-- transaction_raw_tab definition
 
 -- Drop table
 
@@ -108,14 +108,14 @@ CREATE TABLE transaction_raw_tab (
 	hash varchar NOT NULL,
 	create_time timestamp DEFAULT CURRENT_TIMESTAMP NOT NULL,
 	update_time timestamp NULL,
+	address_id int8 DEFAULT 0 NOT NULL,
 	CONSTRAINT transaction_raw_tab_pkey PRIMARY KEY (id)
 );
-CREATE INDEX transaction_raw_tab_from_address ON public.transaction_raw_tab USING btree (from_address);
-CREATE INDEX transaction_raw_tab_hash ON public.transaction_raw_tab USING btree (hash);
-CREATE INDEX transaction_raw_tab_to_address ON public.transaction_raw_tab USING btree (to_address);
-
-
--- public.transaction_tab definition
+CREATE INDEX transaction_raw_tab_address_id_idx ON transaction_raw_tab USING btree (address_id);
+CREATE INDEX transaction_raw_tab_from_address ON transaction_raw_tab USING btree (from_address);
+CREATE INDEX transaction_raw_tab_hash ON transaction_raw_tab USING btree (hash);
+CREATE INDEX transaction_raw_tab_to_address ON transaction_raw_tab USING btree (to_address);
+-- transaction_tab definition
 
 -- Drop table
 
@@ -139,5 +139,5 @@ CREATE TABLE transaction_tab (
 	CONSTRAINT transaction_tab_hash_key UNIQUE (hash),
 	CONSTRAINT transaction_tab_pkey PRIMARY KEY (id)
 );
-CREATE INDEX transaction_tab_hash ON public.transaction_tab USING btree (hash);
+CREATE INDEX transaction_tab_hash ON transaction_tab USING btree (hash);
 

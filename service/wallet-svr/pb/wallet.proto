@@ -5,9 +5,10 @@ option go_package = "./walletsvr";
 
 // Withdraw请求消息
 message WithdrawReq {
-  string address = 1;  // 提现地址
-  string amount = 2;   // 提现金额
-  string token = 3;    // 代币类型（可选，空表示主币）
+  string from = 1;
+  string to = 2;  // 提现地址
+  string amount = 3;   // 提现金额
+  string token = 4;    // 代币类型（可选，空表示主币）
 }
 
 // Withdraw响应消息

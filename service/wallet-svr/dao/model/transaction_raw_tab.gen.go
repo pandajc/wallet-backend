@@ -30,6 +30,7 @@ type TransactionRawTab struct {
 	Hash                 string          `gorm:"column:hash;type:character varying;not null" json:"hash"`
 	CreateTime           time.Time       `gorm:"column:create_time;type:timestamp without time zone;not null;default:CURRENT_TIMESTAMP" json:"create_time"`
 	UpdateTime           *time.Time      `gorm:"column:update_time;type:timestamp without time zone" json:"update_time"`
+	AddressID            int64           `gorm:"column:address_id;type:bigint;not null" json:"address_id"`
 }
 
 // TableName TransactionRawTab's table name

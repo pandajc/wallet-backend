@@ -43,6 +43,7 @@ func newTransactionRawTab(db *gorm.DB, opts ...gen.DOOption) transactionRawTab {
 	_transactionRawTab.Hash = field.NewString(tableName, "hash")
 	_transactionRawTab.CreateTime = field.NewTime(tableName, "create_time")
 	_transactionRawTab.UpdateTime = field.NewTime(tableName, "update_time")
+	_transactionRawTab.AddressID = field.NewInt64(tableName, "address_id")
 
 	_transactionRawTab.fillFieldMap()
 
@@ -69,6 +70,7 @@ type transactionRawTab struct {
 	Hash                 field.String
 	CreateTime           field.Time
 	UpdateTime           field.Time
+	AddressID            field.Int64
 
 	fieldMap map[string]field.Expr
 }
@@ -101,6 +103,7 @@ func (t *transactionRawTab) updateTableName(table string) *transactionRawTab {
 	t.Hash = field.NewString(table, "hash")
 	t.CreateTime = field.NewTime(table, "create_time")
 	t.UpdateTime = field.NewTime(table, "update_time")
+	t.AddressID = field.NewInt64(table, "address_id")
 
 	t.fillFieldMap()
 
@@ -117,7 +120,7 @@ func (t *transactionRawTab) GetFieldByName(fieldName string) (field.OrderExpr, b
 }
 
 func (t *transactionRawTab) fillFieldMap() {
-	t.fieldMap = make(map[string]field.Expr, 16)
+	t.fieldMap = make(map[string]field.Expr, 17)
 	t.fieldMap["id"] = t.ID
 	t.fieldMap["from_address"] = t.FromAddress
 	t.fieldMap["to_address"] = t.ToAddress
@@ -134,6 +137,7 @@ func (t *transactionRawTab) fillFieldMap() {
 	t.fieldMap["hash"] = t.Hash
 	t.fieldMap["create_time"] = t.CreateTime
 	t.fieldMap["update_time"] = t.UpdateTime
+	t.fieldMap["address_id"] = t.AddressID
 }
 
 func (t transactionRawTab) clone(db *gorm.DB) transactionRawTab {

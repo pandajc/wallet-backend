@@ -52,9 +52,9 @@ func genModel() error {
 	g.WithDataTypeMap(dataMap)
 
 	g.ApplyBasic(
-		g.GenerateModel("address_tab"),
+		// g.GenerateModel("transaction_raw_tab"),
 		// Generate structs from all tables of current database
-		// g.GenerateAllTable()...,
+		g.GenerateAllTable()...,
 	)
 
 	g.Execute()

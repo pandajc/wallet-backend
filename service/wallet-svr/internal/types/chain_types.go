@@ -68,4 +68,5 @@ type TransactionDTO struct {
 	BlockHash            string
 	BlockNumber          int64
 	Fee                  *big.Int
+	AddressID            int64 // 发起提现用户的地址ID
 }

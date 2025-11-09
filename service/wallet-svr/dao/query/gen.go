@@ -17,7 +17,7 @@ import (
 
 var (
 	Q                 = new(Query)
-	AddressTab       *addressTab
+	AddressTab        *addressTab
 	BalanceTab        *balanceTab
 	BlockTab          *blockTab
 	TokenTab          *tokenTab
@@ -38,7 +38,7 @@ func SetDefault(db *gorm.DB, opts ...gen.DOOption) {
 func Use(db *gorm.DB, opts ...gen.DOOption) *Query {
 	return &Query{
 		db:                db,
-		AddressTab:       newAddressTab(db, opts...),
+		AddressTab:        newAddressTab(db, opts...),
 		BalanceTab:        newBalanceTab(db, opts...),
 		BlockTab:          newBlockTab(db, opts...),
 		TokenTab:          newTokenTab(db, opts...),
@@ -63,7 +63,7 @@ func (q *Query) Available() bool { return q.db != nil }
 func (q *Query) clone(db *gorm.DB) *Query {
 	return &Query{
 		db:                db,
-		AddressTab:       q.AddressTab.clone(db),
+		AddressTab:        q.AddressTab.clone(db),
 		BalanceTab:        q.BalanceTab.clone(db),
 		BlockTab:          q.BlockTab.clone(db),
 		TokenTab:          q.TokenTab.clone(db),
@@ -83,7 +83,7 @@ func (q *Query) WriteDB() *Query {
 func (q *Query) ReplaceDB(db *gorm.DB) *Query {
 	return &Query{
 		db:                db,
-		AddressTab:       q.AddressTab.replaceDB(db),
+		AddressTab:        q.AddressTab.replaceDB(db),
 		BalanceTab:        q.BalanceTab.replaceDB(db),
 		BlockTab:          q.BlockTab.replaceDB(db),
 		TokenTab:          q.TokenTab.replaceDB(db),
@@ -93,7 +93,7 @@ func (q *Query) ReplaceDB(db *gorm.DB) *Query {
 }
 
 type queryCtx struct {
-	AddressTab       IAddressTabDo
+	AddressTab        IAddressTabDo
 	BalanceTab        IBalanceTabDo
 	BlockTab          IBlockTabDo
 	TokenTab          ITokenTabDo
@@ -103,7 +103,7 @@ type queryCtx struct {
 
 func (q *Query) WithContext(ctx context.Context) *queryCtx {
 	return &queryCtx{
-		AddressTab:       q.AddressTab.WithContext(ctx),
+		AddressTab:        q.AddressTab.WithContext(ctx),
 		BalanceTab:        q.BalanceTab.WithContext(ctx),
 		BlockTab:          q.BlockTab.WithContext(ctx),
 		TokenTab:          q.TokenTab.WithContext(ctx),

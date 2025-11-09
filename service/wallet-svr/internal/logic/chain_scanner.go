@@ -2,6 +2,8 @@ package logic
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"math/big"
 
 	"wallet-backend/internal/constants"
@@ -10,7 +12,9 @@ import (
 	"wallet-backend/service/wallet-svr/internal/svc"
 	"wallet-backend/service/wallet-svr/internal/types"
 
+	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/logc"
+	"gorm.io/gorm"
 )
 
 type ChainScannerLogic struct {
@@ -19,14 +23,17 @@ type ChainScannerLogic struct {
 	addressLogic     IAddressLogic
 	blockLogic       IBlockLogic
 	transactionLogic ITransactionLogic
-	TxChan           chan []*types.Transaction // 新增：交易批处理通道
+	balanceLogic     IBalanceLogic
+	TxChan           chan *BlockTxFromChan // 新增：交易批处理通道
 }
 
 func NewChainScannerLogic(svcCtx *svc.ServiceContext,
 	chainClient chainrpc.IChainRpcClient,
 	addressLogic IAddressLogic,
 	blockLogic IBlockLogic,
-	transactionLogic ITransactionLogic) *ChainScannerLogic {
+	transactionLogic ITransactionLogic,
+	balanceLogic IBalanceLogic,
+) *ChainScannerLogic {
 
 	return &ChainScannerLogic{
 		svcCtx:           svcCtx,
@@ -34,9 +41,15 @@ func NewChainScannerLogic(svcCtx *svc.ServiceContext,
 		addressLogic:     addressLogic,
 		blockLogic:       blockLogic,
 		transactionLogic: transactionLogic,
+		balanceLogic:     balanceLogic,
 		// config chan size
-		TxChan: make(chan []*types.Transaction, 100), // 初始化带缓冲通道
+		TxChan: make(chan *BlockTxFromChan, 100), // 初始化带缓冲通道
 	}
+}
+
+type BlockTxFromChan struct {
+	BlockNumber  int64
+	Transactions []*types.Transaction
 }
 
 func (d *ChainScannerLogic) StartScanTask(ctx context.Context) {
@@ -73,21 +86,28 @@ func (d *ChainScannerLogic) StartScanTask(ctx context.Context) {
 			logc.Errorf(ctx, "GetTransaction break, err: %v", err)
 			break
 		}
+		bt := &BlockTxFromChan{
+			BlockNumber:  i,
+			Transactions: transactions,
+		}
 
 		// 将整批交易发送到通道（生产者）
-		d.TxChan <- transactions
+		d.TxChan <- bt
 	}
 }
 
 // 新增：消费通道中的交易批数据
 func (d *ChainScannerLogic) consumeTransactionBatches(ctx context.Context) {
-	for txBatch := range d.TxChan {
-		d.processTransactionsBatch(ctx, txBatch)
+	logc.Infof(ctx, "consumeTransactionBatches start")
+	for bt := range d.TxChan {
+		logc.Infof(ctx, "preparing consumeTransactionBatches, block number: %v, tx count: %v", bt.BlockNumber, len(bt.Transactions))
+		d.processTransactionsBatch(ctx, bt)
 	}
 }
 
 // 新增：处理单批交易
-func (d *ChainScannerLogic) processTransactionsBatch(ctx context.Context, txs []*types.Transaction) {
+func (d *ChainScannerLogic) processTransactionsBatch(ctx context.Context, bt *BlockTxFromChan) {
+	txs := bt.Transactions
 	for _, tx := range txs {
 		logc.Infof(ctx, "processTransactionsBatch, tx: %v", tx)
 
@@ -111,23 +131,74 @@ func (d *ChainScannerLogic) processTransactionsBatch(ctx context.Context, txs []
 		confirmed, err := d.chainClient.GetTransactionReceipt(ctx, tx.Hash)
 		if err != nil {
 			logc.Errorf(ctx, "GetTransactionReceipt err: %v, tx hash: %v", err, tx.Hash)
+			// todo retry
 			continue
 		}
 		if confirmed.Status == 0 {
 			logc.Infof(ctx, "Transaction not confirmed, tx hash: %v", tx.Hash)
 			continue
 		}
+		db := d.svcCtx.DB
+		// todo retry
+		err = db.Transaction(func(txDB *gorm.DB) error {
+			suc, err := d.transactionLogic.UpdateRawTxStatus(ctx, tx, confirmed, txDB)
+			if err != nil {
+				return err
+			}
+			if !suc {
+				return errors.New("transaction has updated before")
+			}
+			err = d.transactionLogic.CreateTxRecord(ctx, tx, confirmed, txDB)
+			if err != nil {
+				return err
+			}
+			switch txType {
+			case constants.TxTypeDeposit:
+				// 处理存款交易
+				err = d.balanceLogic.UpsertBalance(ctx, tx.To, tx.TokenAddress, constants.AddressTypeEOA,
+					decimal.NewFromBigInt(tx.Amount, 0), txDB)
+				if err != nil {
+					logc.Errorf(ctx, "UpsertBalance err: %v, tx hash: %v", err, tx.Hash)
+					return err
+				}
 
-		suc, err := d.transactionLogic.UpdateRawTxStatusAndCreateTx(ctx, tx, confirmed)
+			case constants.TxTypeWithdraw:
+				// 处理取款交易
+				// from-withdraw wallet, to-external wallet
+				txRaw, err := d.transactionLogic.GetRawTransactionByHash(ctx, tx.Hash)
+				if err != nil {
+					logc.Errorf(ctx, "GetRawTransactionByHash err: %v, tx hash: %v", err, tx.Hash)
+					return err
+				}
+				if txRaw == nil {
+					return fmt.Errorf("raw transaction not found, tx hash: %v", tx.Hash)
+				}
+				addressTab, err := d.addressLogic.GetByID(ctx, txRaw.AddressID)
+				if err != nil {
+					logc.Errorf(ctx, "GetByID err: %v, address id: %v", err, txRaw.AddressID)
+					return err
+				}
+				if addressTab == nil {
+					return fmt.Errorf("address tab not found, address id: %v", txRaw.AddressID)
+				}
+
+				err = d.balanceLogic.DecreaseLockBalance(ctx, addressTab.Address, tx.TokenAddress,
+					decimal.NewFromBigInt(tx.Amount, 0), txDB)
+				if err != nil {
+					logc.Errorf(ctx, "DecreaseLockBalance err: %v, tx hash: %v", err, tx.Hash)
+					return err
+				}
+			case constants.TxTypeCollection:
+				// 处理归集交易
+			}
+
+			return nil
+		})
 		if err != nil {
-			// todo retry
 			logc.Errorf(ctx, "UpdateRawTxStatusAndCreateTx err: %v, tx hash: %v", err, tx.Hash)
 			continue
 		}
-		if !suc {
-			logc.Infof(ctx, "Transaction has updated before, tx hash: %v", tx.Hash)
-			continue
-		}
+
 	}
 }
 

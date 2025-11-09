@@ -6,8 +6,6 @@ package server
 
 import (
 	"context"
-	"math/big"
-
 	"wallet-backend/service/wallet-svr/internal/logic"
 	"wallet-backend/service/wallet-svr/internal/svc"
 	"wallet-backend/service/wallet-svr/pb/walletsvr"
@@ -16,7 +14,7 @@ import (
 type WalletServiceServer struct {
 	svcCtx *svc.ServiceContext
 	walletsvr.UnimplementedWalletServiceServer
-	accountLogic     logic.IAccountLogic
+	addressLogic     logic.IAddressLogic
 	transactionLogic logic.ITransactionLogic
 }
 
@@ -27,13 +25,8 @@ func NewWalletServiceServer(svcCtx *svc.ServiceContext) *WalletServiceServer {
 }
 
 // 提现接口
-func (s *WalletServiceServer) Withdraw(ctx context.Context, in *walletsvr.WithdrawReq) (*walletsvr.WithdrawResp, error) {
-	amount, ok := big.NewInt(0).SetString(in.Amount, 10)
-	if !ok {
-		// todo
-		return &walletsvr.WithdrawResp{Code: 11, Msg: "Invalid amount"}, nil
-	}
-	err := s.transactionLogic.Withdraw(ctx, in.Address, in.Token, amount)
+func (s *WalletServiceServer) Withdraw(ctx context.Context, req *walletsvr.WithdrawReq) (*walletsvr.WithdrawResp, error) {
+	err := s.transactionLogic.Withdraw(ctx, req)
 	if err != nil {
 		return nil, err
 	}
@@ -42,7 +35,7 @@ func (s *WalletServiceServer) Withdraw(ctx context.Context, in *walletsvr.Withdr
 
 // 申请账户接口
 func (s *WalletServiceServer) ApplyAccounts(ctx context.Context, in *walletsvr.ApplyAccountsReq) (*walletsvr.ApplyAccountsResp, error) {
-	accounts, err := s.accountLogic.ApplyAccounts(ctx, int(in.GetCount()))
+	accounts, err := s.addressLogic.ApplyAccounts(ctx, int(in.GetCount()))
 	if err != nil {
 		return nil, err
 	}
