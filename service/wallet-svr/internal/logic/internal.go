@@ -53,9 +53,9 @@ func (l *InternalLogic) CollectTask(ctx context.Context) {
 
 func (l *InternalLogic) collectToken(ctx context.Context, bals []*model.BalanceTab) {
 
-	config := l.svcCtx.Config
-	toAddress := config.CollectWalletAddresses[0]
-	collectNativeTokenRemainAmount := config.CollectNativeTokenRemainAmount
+	bizConf := l.svcCtx.Config.Business
+	toAddress := bizConf.CollectWalletAddresses[0]
+	collectNativeTokenRemainAmount := bizConf.CollectNativeTokenRemainAmount
 	var txDTOs []*types.TransactionDTO
 	for _, b := range bals {
 		threshold, err := l.tokenLogic.GetTokenCollectThreshold(ctx, b.TokenAddress)
@@ -87,7 +87,7 @@ func (l *InternalLogic) collectToken(ctx context.Context, bals []*model.BalanceT
 				continue
 			}
 			// native token 余额不足，需要打手续费
-			if nativeBal.Cmp(config.MinNativeTokenAmountForFee) < 0 {
+			if nativeBal.Cmp(bizConf.MinNativeTokenAmountForFee) < 0 {
 				err = l.addressLogic.UpdateFeeDepositStatus(ctx, b.Address, constants.FeeDepositStatusTodo)
 				if err != nil {
 					logc.Errorf(ctx, "UpdateFeeDepositStatus err: %v", err)
@@ -132,8 +132,8 @@ func (l *InternalLogic) DepositFeeTask(ctx context.Context) {
 }
 
 func (l *InternalLogic) depositFee(ctx context.Context, addressTabs []*model.AddressTab) {
-	config := l.svcCtx.Config
-	feeWalletAddr := config.FeeWalletAddresses[0]
+	bizConf := l.svcCtx.Config.Business
+	feeWalletAddr := bizConf.FeeWalletAddresses[0]
 	var txDTOs []*types.TransactionDTO
 	for _, tab := range addressTabs {
 		txDTOs = append(txDTOs, &types.TransactionDTO{
@@ -141,7 +141,7 @@ func (l *InternalLogic) depositFee(ctx context.Context, addressTabs []*model.Add
 			FromAddress:  feeWalletAddr,
 			ToAddress:    tab.Address,
 			TokenAddress: "",
-			Amount:       config.MinNativeTokenAmountForFee,
+			Amount:       bizConf.MinNativeTokenAmountForFee,
 		})
 	}
 	err := l.transactionLogic.BatchCreateNoSignTransaction(ctx, txDTOs)
@@ -167,11 +167,11 @@ type allocateWallet struct {
 }
 
 func (l *InternalLogic) AllocateTask(ctx context.Context) {
-	config := l.svcCtx.Config
-	feeWalletAddr := config.FeeWalletAddresses[0]
-	withdrawWalletAddr := config.WithdrawWalletAddresses[0]
-	coldWalletAddr := config.ColdWalletAddresses[0]
-	collectWalletAddr := config.CollectWalletAddresses[0]
+	bizConf := l.svcCtx.Config.Business
+	feeWalletAddr := bizConf.FeeWalletAddresses[0]
+	withdrawWalletAddr := bizConf.WithdrawWalletAddresses[0]
+	coldWalletAddr := bizConf.ColdWalletAddresses[0]
+	collectWalletAddr := bizConf.CollectWalletAddresses[0]
 
 	allocateWallets := []allocateWallet{
 		{

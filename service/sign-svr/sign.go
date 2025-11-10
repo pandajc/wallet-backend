@@ -16,7 +16,7 @@ import (
 	"google.golang.org/grpc/reflection"
 )
 
-var configFile = flag.String("f", "etc/sign.yaml", "the config file")
+var configFile = flag.String("f", "etc/sign.toml", "the config file")
 
 func main() {
 	flag.Parse()

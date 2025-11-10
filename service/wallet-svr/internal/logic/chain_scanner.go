@@ -7,6 +7,7 @@ import (
 	"math/big"
 
 	"wallet-backend/internal/constants"
+	"wallet-backend/internal/errs"
 	"wallet-backend/service/wallet-svr/dao/model"
 	"wallet-backend/service/wallet-svr/internal/chainrpc"
 	"wallet-backend/service/wallet-svr/internal/svc"
@@ -141,12 +142,9 @@ func (d *ChainScannerLogic) processTransactionsBatch(ctx context.Context, bt *Bl
 		db := d.svcCtx.DB
 		// todo retry
 		err = db.Transaction(func(txDB *gorm.DB) error {
-			suc, err := d.transactionLogic.UpdateRawTxStatus(ctx, tx, confirmed, txDB)
+			err := d.transactionLogic.UpdateRawTxStatus(ctx, tx, confirmed, txDB)
 			if err != nil {
 				return err
-			}
-			if !suc {
-				return errors.New("transaction has updated before")
 			}
 			err = d.transactionLogic.CreateTxRecord(ctx, tx, confirmed, txDB)
 			if err != nil {
@@ -194,6 +192,10 @@ func (d *ChainScannerLogic) processTransactionsBatch(ctx context.Context, bt *Bl
 
 			return nil
 		})
+		if errors.Is(err, errs.ErrIdempotentOperation) {
+			logc.Infof(ctx, "IdempotentOperation, tx hash: %v", tx.Hash)
+			continue
+		}
 		if err != nil {
 			logc.Errorf(ctx, "UpdateRawTxStatusAndCreateTx err: %v, tx hash: %v", err, tx.Hash)
 			continue

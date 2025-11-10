@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"wallet-backend/internal/constants"
+	"wallet-backend/internal/errs"
 	"wallet-backend/service/wallet-svr/dao/model"
 	"wallet-backend/service/wallet-svr/dao/query"
 	"wallet-backend/service/wallet-svr/internal/svc"
@@ -64,7 +65,7 @@ func (l *BalanceLogic) ListBalanceByAddressType(ctx context.Context, offset, lim
 func (l *BalanceLogic) UpsertBalance(ctx context.Context, address, tokenAddress string, addressType constants.AddressType,
 	amount decimal.Decimal, db *gorm.DB) error {
 	if amount.IsNegative() {
-		return errors.New("amount cannot be negative ")
+		return errs.NewParamErr("amount cannot be negative ")
 	}
 	if db == nil {
 		db = l.svcCtx.DB

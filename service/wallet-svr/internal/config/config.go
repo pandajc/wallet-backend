@@ -8,20 +8,29 @@ import (
 
 type Config struct {
 	zrpc.RpcServerConf
-	Business
+	Chain    ChainConfig
+	Database DatabaseConfig
+	Business Business
 }
 
-type Business struct {
-	ConfigFromDB
+type DatabaseConfig struct {
+	DSN string
+}
+
+type ChainConfig struct {
 	ChainRpcUrls []string
 	ChainID      int64
 }
 
-type ConfigFromDB struct {
-	CollectWalletAddresses         []string
-	WithdrawWalletAddresses        []string
-	FeeWalletAddresses             []string
-	ColdWalletAddresses            []string
+type Business struct {
+	ConfigFromDB
 	CollectNativeTokenRemainAmount *big.Int
 	MinNativeTokenAmountForFee     *big.Int
+}
+
+type ConfigFromDB struct {
+	CollectWalletAddresses  []string
+	WithdrawWalletAddresses []string
+	FeeWalletAddresses      []string
+	ColdWalletAddresses     []string
 }

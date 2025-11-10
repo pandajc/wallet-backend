@@ -2,12 +2,12 @@ package logic
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/zeromicro/go-zero/core/logc"
 
+	"wallet-backend/internal/errs"
 	"wallet-backend/service/sign-svr/dao"
 	"wallet-backend/service/sign-svr/internal/types"
 	"wallet-backend/service/sign-svr/pb/sign"
@@ -49,7 +49,7 @@ func (s *SignLogic) CreateSignature(ctx context.Context, req *sign.SignatureRequ
 	logc.Infof(ctx, "CreateSignature request: %v", req)
 
 	if req == nil || req.RequestId == "" || req.PublicKey == "" {
-		return nil, errors.New("invalid signature request parameters")
+		return nil, errs.NewParamErr("invalid signature request parameters")
 	}
 
 	// 获取签名策略
@@ -81,7 +81,7 @@ func (s *SignLogic) BatchCreateSignatures(ctx context.Context, reqs []*sign.Sign
 	logc.Infof(ctx, "BatchCreateSignatures request: %v", reqs)
 
 	if len(reqs) == 0 {
-		return nil, errors.New("empty signature requests")
+		return nil, errs.NewParamErr("empty signature requests")
 	}
 
 	responses := make([]*sign.SignatureResponse, 0, len(reqs))
@@ -127,7 +127,7 @@ func (s *SignLogic) VerifySignature(ctx context.Context, req *sign.VerifyRequest
 	logc.Infof(ctx, "VerifySignature request: %v", req)
 
 	if req == nil || req.RequestId == "" || req.Signature == "" || req.PublicKey == "" {
-		return nil, errors.New("invalid verification request parameters")
+		return nil, errs.NewParamErr("invalid verification request parameters")
 	}
 
 	// 获取签名策略
@@ -157,9 +157,8 @@ func (s *SignLogic) GenerateKeyPairs(ctx context.Context, req *sign.GenerateKeyP
 
 	logc.Infof(ctx, "GenerateKeyPairs request: count=%d, algorithm=%s", count, algorithm)
 
-	if count <= 0 {
-		return nil, errors.New("invalid count parameter")
-
+	if count <= 0 || count > 100 {
+		return nil, errs.NewParamErr("invalid count parameter")
 	}
 
 	// 获取签名策略

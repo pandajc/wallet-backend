@@ -3,9 +3,11 @@ package logic
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math/big"
 	"time"
 	"wallet-backend/internal/constants"
+	"wallet-backend/internal/errs"
 	"wallet-backend/service/wallet-svr/dao/model"
 	"wallet-backend/service/wallet-svr/dao/query"
 	"wallet-backend/service/wallet-svr/internal/chainrpc"
@@ -22,7 +24,7 @@ type ITransactionLogic interface {
 	CreateNoSignTransaction(ctx context.Context, tx *types.TransactionDTO) error
 	BatchCreateNoSignTransaction(ctx context.Context, txs []*types.TransactionDTO) error
 	Withdraw(ctx context.Context, req *walletsvr.WithdrawReq) error
-	UpdateRawTxStatus(ctx context.Context, tx *types.Transaction, confirmed *types.TransactionConfirmed, db *gorm.DB) (bool, error)
+	UpdateRawTxStatus(ctx context.Context, tx *types.Transaction, confirmed *types.TransactionConfirmed, db *gorm.DB) error
 	CreateTxRecord(ctx context.Context, tx *types.Transaction, confirmed *types.TransactionConfirmed, db *gorm.DB) error
 	GetRawTransactionByHash(ctx context.Context, hash string) (*model.TransactionRawTab, error)
 }
@@ -92,7 +94,7 @@ func (l *TransactionLogic) UpdateRawTransaction(ctx context.Context, tx *model.T
 
 	// 参数校验：ID和Hash不能同时为空
 	if tx.ID == nil && tx.Hash == nil {
-		return errors.New("transaction id or hash is empty")
+		return errs.NewParamErr("transaction id or hash is empty")
 	}
 
 	// 构建查询条件
@@ -163,7 +165,7 @@ func (l *TransactionLogic) UpdateRawTransaction(ctx context.Context, tx *model.T
 
 func (l *TransactionLogic) CreateInternalTransaction(ctx context.Context, tx *types.TransactionDTO) error {
 	if !constants.IsInternalTxType(tx.Txtype) {
-		return errors.New("not internal txType")
+		return errs.NewParamErr("not internal txType")
 	}
 	return l.CreateNoSignTransaction(ctx, &types.TransactionDTO{
 		Txtype:       tx.Txtype,
@@ -239,7 +241,7 @@ func (l *TransactionLogic) SendRawTransaction(ctx context.Context, txID int64) e
 		return err
 	}
 	if tx == nil {
-		return errors.New("transaction not found")
+		return fmt.Errorf("transaction not found, txID: %v", txID)
 	}
 	// 获取账户下一个nonce
 	nonce, err := l.chainRpc.GetAccountNextNonce(ctx, tx.FromAddress)
@@ -288,7 +290,7 @@ func (l *TransactionLogic) SendRawTransaction(ctx context.Context, txID int64) e
 func (l *TransactionLogic) Withdraw(ctx context.Context, req *walletsvr.WithdrawReq) error {
 	amount, ok := big.NewInt(0).SetString(req.Amount, 10)
 	if !ok {
-		return errors.New("invalid amount")
+		return errs.NewParamErr("invalid amount")
 	}
 	from := req.From
 	token := req.Token
@@ -300,7 +302,7 @@ func (l *TransactionLogic) Withdraw(ctx context.Context, req *walletsvr.Withdraw
 		return err
 	}
 	if addressTab == nil {
-		return errors.New("user address not found")
+		return fmt.Errorf("user address not found, address: %s", from)
 	}
 	balance, err := l.balanceLogic.GetBalanceByAddressAndToken(ctx, from, token)
 	if err != nil {
@@ -308,14 +310,14 @@ func (l *TransactionLogic) Withdraw(ctx context.Context, req *walletsvr.Withdraw
 		return err
 	}
 	if balance == nil {
-		return errors.New("user balance not found")
+		return fmt.Errorf("user balance not found, address: %s, token: %s", from, token)
 	}
 	if balance.Balance.BigInt().Cmp(amount) < 0 {
-		return errors.New("insufficient balance")
+		return errs.NewBizErr(errs.ErrCodeInsufficientBalance, "insufficient balance")
 	}
 
 	tx := &types.TransactionDTO{
-		FromAddress:  l.svcCtx.Config.WithdrawWalletAddresses[0],
+		FromAddress:  l.svcCtx.Config.Business.WithdrawWalletAddresses[0],
 		ToAddress:    req.To,
 		TokenAddress: token,
 		Amount:       amount,
@@ -327,10 +329,10 @@ func (l *TransactionLogic) Withdraw(ctx context.Context, req *walletsvr.Withdraw
 
 // 更新原始交易记录状态
 func (l *TransactionLogic) UpdateRawTxStatus(ctx context.Context, tx *types.Transaction,
-	confirmed *types.TransactionConfirmed, db *gorm.DB) (bool, error) {
+	confirmed *types.TransactionConfirmed, db *gorm.DB) error {
 	logc.Infof(ctx, "UpdateRawTxStatus tx: %v, confirmed: %v", tx, confirmed)
 	if tx == nil || confirmed == nil {
-		return false, errors.New("transaction or confirmed is nil")
+		return errs.NewParamErr("transaction or confirmed is nil")
 	}
 
 	// 使用gorm的UpdateSimple方法构建查询条件：hash存在且status不为"1"
@@ -340,21 +342,21 @@ func (l *TransactionLogic) UpdateRawTxStatus(ctx context.Context, tx *types.Tran
 	}
 	// 使用gorm的UpdateSimple方法执行带条件的更新
 	result, err := trt.WithContext(ctx).Where(query.TransactionRawTab.Hash.Eq(confirmed.Hash), query.TransactionRawTab.Status.Neq("1")).
-		UpdateSimple(trt.Status.Value(string(confirmed.Status)), trt.UpdateTime.Value(time.Now()))
+		UpdateSimple(trt.Status.Value(fmt.Sprintf("%d", confirmed.Status)), trt.UpdateTime.Value(time.Now()))
 
 	if err != nil {
 		logc.Errorf(ctx, "UpdateRawTxStatus update err: %v", err)
-		return false, err
+		return err
 	}
 
 	// 检查影响行数
 	if result.RowsAffected == 0 {
 		logc.Infof(ctx, "UpdateRawTxStatus no rows affected, hash: %s, status: %v", confirmed.Hash, confirmed.Status)
-		return false, nil // 影响行数为0，直接返回
+		return errs.ErrIdempotentOperation
 	}
 
 	logc.Infof(ctx, "UpdateRawTxStatus updated rows: %d, hash: %s", result.RowsAffected, confirmed.Hash)
-	return true, nil
+	return nil
 }
 
 // 创建交易记录
@@ -382,7 +384,8 @@ func (l *TransactionLogic) CreateTxRecord(ctx context.Context, tx *types.Transac
 		TokenAddress: tx.TokenAddress,
 		Fee:          decimal.NewFromBigInt(gasFee, 0),
 		Amount:       decimal.NewFromBigInt(tx.Amount, 0),
-		Status:       string(confirmed.Status),
+		Status:       fmt.Sprintf("%d", confirmed.Status),
+
 		// TxType:       string(tx.Txtype),
 		CreateTime: time.Now(),
 	}

@@ -7,11 +7,11 @@ import (
 )
 
 type ServiceContext struct {
-	Config config.Config
+	Config *config.Config
 	DB     *gorm.DB
 }
 
-func NewServiceContext(c config.Config) *ServiceContext {
+func NewServiceContext(c *config.Config) *ServiceContext {
 
 	sc := &ServiceContext{
 		Config: c,
