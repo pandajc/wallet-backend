@@ -26,6 +26,13 @@ type Transaction struct {
 	Nonce uint64 // 交易nonce
 }
 
+type Block struct {
+	BlockNumber *big.Int // 区块号
+	BlockHash   string   // 区块哈希
+	ParentHash  string   // 父区块哈希
+	Timestamp   int64    // 时间戳
+}
+
 type TransactionConfirmed struct {
 	BlockNumber       *big.Int // 区块号
 	BlockHash         string   // 区块哈希

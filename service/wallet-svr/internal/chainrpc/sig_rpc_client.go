@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"wallet-backend/internal/constants"
 	sign "wallet-backend/service/sign-svr/pb/sign"
+	"wallet-backend/service/wallet-svr/internal/svc"
 
 	"github.com/zeromicro/go-zero/core/logc"
 	"google.golang.org/grpc"
@@ -13,22 +14,25 @@ import (
 // SigRPCClient 实现ISigRPCClient接口，用于调用sign-svr的签名服务
 type SigRPCClient struct {
 	client sign.SignServiceClient
+	svcCtx *svc.ServiceContext
 }
 
 // NewSigRPCClient 创建新的签名RPC客户端
-func NewSigRPCClient(conn *grpc.ClientConn) *SigRPCClient {
+func NewSigRPCClient(conn *grpc.ClientConn, svcCtx *svc.ServiceContext) *SigRPCClient {
 	return &SigRPCClient{
 		client: sign.NewSignServiceClient(conn),
+		svcCtx: svcCtx,
 	}
 }
 
 // Sign 实现ISigRPCClient接口的Sign方法，调用远程签名服务对交易消息进行签名
-func (s *SigRPCClient) Sign(ctx context.Context, sigAlg constants.SigAlg, dataHex string) (string, error) {
+func (s *SigRPCClient) Sign(ctx context.Context, sigAlg constants.SigAlg, publicKey, data string) (string, error) {
 	// 构建签名请求
 	req := &sign.SignatureRequest{
-		RequestId: "wallet-svr-sign-request", // 可以根据需要生成唯一ID
-		Data:      dataHex,
+		Data:      data,
 		Algorithm: string(sigAlg),
+		ChainName: s.svcCtx.Config.Chain.ChainName,
+		PublicKey: publicKey,
 	}
 
 	// 调用远程签名服务
@@ -42,7 +46,7 @@ func (s *SigRPCClient) Sign(ctx context.Context, sigAlg constants.SigAlg, dataHe
 		return "", fmt.Errorf("sign service response is nil")
 	}
 
-	return resp.Signature, nil
+	return resp.Data, nil
 }
 
 // GenerateKeyPairs 实现ISigRPCClient接口的GenerateKeyPairs方法，调用远程服务生成密钥对

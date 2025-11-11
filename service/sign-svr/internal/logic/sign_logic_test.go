@@ -2,11 +2,24 @@ package logic
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fmt"
+	"math/big"
+	"math/rand"
 	"testing"
-
+	"time"
 	"wallet-backend/service/sign-svr/internal/types"
 	"wallet-backend/service/sign-svr/pb/sign"
+
+	"github.com/ethereum/go-ethereum/common/hexutil"
+	"github.com/ethereum/go-ethereum/common/math"
+
+	// ethtypes "github.com/ethereum/go-ethereum/core/types"
+	"github.com/ethereum/go-ethereum/crypto"
+	"github.com/ethereum/go-ethereum/crypto/secp256k1"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -76,7 +89,6 @@ func TestSignLogic_CreateSignature(t *testing.T) {
 		logic := NewSignLogic(mockDao)
 
 		req := &sign.SignatureRequest{
-			RequestId: "tx123",
 			PublicKey: "pubkey123",
 			Data:      "testdata",
 			Algorithm: "ECDSA",
@@ -95,9 +107,8 @@ func TestSignLogic_CreateSignature(t *testing.T) {
 
 		assert.NoError(t, err)
 		assert.NotNil(t, resp)
-		assert.Equal(t, "tx123", resp.RequestId)
 		assert.Equal(t, "pubkey123", resp.PublicKey)
-		assert.NotEmpty(t, resp.Signature)
+		assert.NotEmpty(t, resp.Data)
 		mockDao.AssertExpectations(t)
 	})
 
@@ -121,7 +132,6 @@ func TestSignLogic_CreateSignature(t *testing.T) {
 		logic := NewSignLogic(mockDao)
 
 		req := &sign.SignatureRequest{
-			RequestId: "tx123",
 			PublicKey: "pubkey123",
 			Data:      "testdata",
 			Algorithm: "UNSUPPORTED",
@@ -140,7 +150,6 @@ func TestSignLogic_CreateSignature(t *testing.T) {
 		logic := NewSignLogic(mockDao)
 
 		req := &sign.SignatureRequest{
-			RequestId: "tx123",
 			PublicKey: "pubkey123",
 			Data:      "testdata",
 			Algorithm: "ECDSA",
@@ -292,3 +301,94 @@ func TestSignLogic_GenerateKeyPairs(t *testing.T) {
 		mockDao.AssertExpectations(t)
 	})
 }
+
+func TestSignLogic_Sign(t *testing.T) {
+	ctx := context.Background()
+	mockDao := new(MockLocalDao)
+	// logic := NewSignLogic(mockDao)
+
+	sl := &SignLogic{
+		localDao: mockDao,
+	}
+	algo := "ECDSA"
+	eCDSAStrategy, err := sl.getStrategy(algo)
+	assert.NoError(t, err)
+	assert.NotNil(t, eCDSAStrategy)
+	kp, err := eCDSAStrategy.GenerateKeyPair(ctx)
+	assert.NoError(t, err)
+	assert.NotNil(t, kp)
+
+	privateKey := kp.PrivateKey
+	publicKey := kp.PublicKey
+	t.Logf("privateKey: %s, publicKey: %s", privateKey, publicKey)
+	data := "testdata"
+	signature, err := eCDSAStrategy.Sign(ctx, privateKey, data)
+	t.Logf("signature: %s", signature)
+	assert.NoError(t, err)
+	assert.NotNil(t, signature)
+	verifyResp, err := eCDSAStrategy.Verify(ctx, &types.VerifyRequest{
+		PublicKey: publicKey,
+		Algorithm: algo,
+		Data:      data,
+		Signature: signature,
+	})
+	assert.NoError(t, err)
+	assert.True(t, verifyResp)
+	t.Logf("verifyResp: %v", verifyResp)
+
+	e := &ECDSAStrategy{}
+	prv, err := e.parsePrivateKey(privateKey)
+	assert.NoError(t, err)
+	// ethtypes.NewEIP155Signer(nil)
+	// ethtypes.SignTx(&ethtypes.Transaction{}, ethtypes.NewEIP155Signer(nil), prv)
+	seckey := math.PaddedBigBytes(prv.D, prv.Params().BitSize/8)
+	//  defer zeroBytes(seckey)
+	// secp256k1.Sign(digestHash, seckey)
+	digestHash := sha256.Sum256([]byte(data))
+	sig, err := secp256k1.Sign(digestHash[:], seckey)
+	assert.NoError(t, err)
+	assert.NotNil(t, sig)
+
+	t.Logf("sig: %s", hex.EncodeToString(sig))
+	r, s, v := decodeSignature(sig)
+	t.Logf("r: %s, s: %s, v: %s", r, s, v)
+}
+func decodeSignature(sig []byte) (r, s, v *big.Int) {
+	if len(sig) != crypto.SignatureLength {
+		panic(fmt.Sprintf("wrong size for signature: got %d, want %d", len(sig), crypto.SignatureLength))
+	}
+	r = new(big.Int).SetBytes(sig[:32])
+	s = new(big.Int).SetBytes(sig[32:64])
+	v = new(big.Int).SetBytes([]byte{sig[64] + 27})
+	return r, s, v
+}
+
+func TestXxx(t *testing.T) {
+	rand.Seed(time.Now().UnixNano())
+	privateKey, err := crypto.GenerateKey()
+	if err != nil {
+		t.Errorf("failed to generate ECDSA key pair: %v", err)
+
+	}
+	privateKeyBytes := crypto.FromECDSA(privateKey)
+	privateKeyStr := hexutil.Encode(privateKeyBytes)[2:] // 不带0x: bf54f6478e37504751205d4eab309edff88aa2d91f9d7333f13169c195b786cc
+	t.Logf("privateKeyStr: %s", privateKeyStr)
+
+	publicKey := privateKey.Public()
+	publicKeyECDSA, ok := publicKey.(*ecdsa.PublicKey)
+	if !ok {
+		t.Errorf("public key is not ECDSA type")
+
+	}
+	publicKeyBytes := crypto.FromECDSAPub(publicKeyECDSA)
+	publicKeyStr1 := hexutil.Encode(publicKeyBytes)[4:] // 0f8ecfa7036ca0ecdd34a9456979d9a7531ed84b0e535679c9ae8a2cc223dcc9aef03042271be2c697eb48640e69462c5539f9b9341a377e0806d28d60f22b1d
+	publicKeyStr2 := hexutil.Encode(publicKeyBytes)     // 0x040f8ecfa7036ca0ecdd34a9456979d9a7531ed84b0e535679c9ae8a2cc223dcc9aef03042271be2c697eb48640e69462c5539f9b9341a377e0806d28d60f22b1d
+	t.Logf("publicKeyStr1: %s", publicKeyStr1)
+	t.Logf("publicKeyStr2: %s", publicKeyStr2)
+
+}
+
+// 1598d117f5815a14b0e958ee072dc7bfd170edeed53c241f0051a243baf71714
+// 0x0490a7e1c845ac2ea8d3ef3907439e8886f7531767b056d16cc8f9fb831f1c8ab8a1a958ac1db0789837fb4497fc30fc55778dca290714408f1160313383a0aa25
+// 1598d117f5815a14b0e958ee072dc7bfd170edeed53c241f0051a243baf71714
+// 0x0490a7e1c845ac2ea8d3ef3907439e8886f7531767b056d16cc8f9fb831f1c8ab8a1a958ac1db0789837fb4497fc30fc55778dca290714408f1160313383a0aa25

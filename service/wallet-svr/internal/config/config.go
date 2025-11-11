@@ -20,12 +20,16 @@ type DatabaseConfig struct {
 type ChainConfig struct {
 	ChainRpcUrls []string
 	ChainID      int64
+	ChainName    string
 }
 
 type Business struct {
 	ConfigFromDB
 	CollectNativeTokenRemainAmount *big.Int
 	MinNativeTokenAmountForFee     *big.Int
+	// 归集 分配 热转冷 定时任务时间间隔
+	// 区块确认数
+
 }
 
 type ConfigFromDB struct {

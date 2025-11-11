@@ -262,17 +262,29 @@ func (l *TransactionLogic) SendRawTransaction(ctx context.Context, txID int64) e
 		logc.Errorf(ctx, "BuildRawTx err: %v", err)
 		return err
 	}
-	sigHex, err := l.sigRpc.Sign(ctx, constants.SigAlgEcdsa, rawTxHex)
+	addressTab, err := l.addressLogic.GetByAddress(ctx, tx.FromAddress)
+	if err != nil {
+		logc.Errorf(ctx, "GetByAddress err: %v", err)
+		return err
+	}
+	if addressTab == nil {
+		return fmt.Errorf("user address not found, address: %s", tx.FromAddress)
+	}
+	if len(addressTab.PublicKey) == 0 {
+		return fmt.Errorf("user public key not found, address: %s", tx.FromAddress)
+	}
+	txWithSigHex, err := l.sigRpc.Sign(ctx, constants.SigAlgEcdsa, addressTab.PublicKey, rawTxHex)
+
 	if err != nil {
 		logc.Errorf(ctx, "Sign err: %v", err)
 		return err
 	}
-	txWithSigHex, txHash, err := l.chainRpc.BuildSignedRawTx(ctx, rawTxHex, sigHex)
-	if err != nil {
-		logc.Errorf(ctx, "BuildSignedRawTx err: %v", err)
-		return err
-	}
-	err = l.chainRpc.SendTransaction(ctx, txWithSigHex)
+	// txWithSigHex, txHash, err := l.chainRpc.BuildSignedRawTx(ctx, rawTxHex, sigHex)
+	// if err != nil {
+	// 	logc.Errorf(ctx, "BuildSignedRawTx err: %v", err)
+	// 	return err
+	// }
+	txHash, err := l.chainRpc.SendTransaction(ctx, txWithSigHex)
 	if err != nil {
 		logc.Errorf(ctx, "SendTransaction err: %v", err)
 		return err

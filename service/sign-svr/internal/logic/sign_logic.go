@@ -31,29 +31,29 @@ func NewSignLogic(localDao dao.ILocalDao) ISignLogic {
 }
 
 // getStrategy 根据算法类型获取对应的签名策略
-func (s *SignLogic) getStrategy(algorithm string) (SignStrategy, error) {
-	// 将算法名称转换为大写，确保大小写不敏感匹配
+func (s *SignLogic) getStrategy(algorithm, chainName string) (SignStrategy, error) {
 	algorithm = strings.ToUpper(algorithm)
-
-	switch algorithm {
-	case "ECDSA":
-		return &ECDSAStrategy{}, nil
-	case "ED25519":
+	chainName = strings.ToUpper(chainName)
+	strategyKey := fmt.Sprintf("%s-%s", algorithm, chainName)
+	switch strategyKey {
+	case "ECDSA-ETH":
+		return &ECDSAEthStrategy{}, nil
+	case "ED25519-SOL":
 		return &Ed25519Strategy{}, nil
 	default:
-		return nil, fmt.Errorf("unsupported algorithm: %s", algorithm)
+		return nil, fmt.Errorf("unsupported algorithm: %s, chainName: %s", algorithm, chainName)
 	}
 }
 
 func (s *SignLogic) CreateSignature(ctx context.Context, req *sign.SignatureRequest) (*sign.SignatureResponse, error) {
 	logc.Infof(ctx, "CreateSignature request: %v", req)
 
-	if req == nil || req.RequestId == "" || req.PublicKey == "" {
+	if req == nil || req.PublicKey == "" {
 		return nil, errs.NewParamErr("invalid signature request parameters")
 	}
 
 	// 获取签名策略
-	strategy, err := s.getStrategy(req.Algorithm)
+	strategy, err := s.getStrategy(req.Algorithm, req.ChainName)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get signature strategy: %w", err)
 	}
@@ -71,8 +71,7 @@ func (s *SignLogic) CreateSignature(ctx context.Context, req *sign.SignatureRequ
 	}
 
 	return &sign.SignatureResponse{
-		RequestId: req.RequestId,
-		Signature: signature,
+		Data:      signature,
 		PublicKey: req.PublicKey,
 	}, nil
 }
@@ -86,12 +85,13 @@ func (s *SignLogic) BatchCreateSignatures(ctx context.Context, reqs []*sign.Sign
 
 	responses := make([]*sign.SignatureResponse, 0, len(reqs))
 	for _, req := range reqs {
-		if req == nil || req.RequestId == "" || req.PublicKey == "" {
+		if req == nil || req.PublicKey == "" {
 			continue // 跳过无效请求
 		}
 
 		// 获取签名策略
-		strategy, err := s.getStrategy(req.Algorithm)
+		strategy, err := s.getStrategy(req.Algorithm, req.ChainName)
+
 		if err != nil {
 			logc.Errorf(ctx, "failed to get signature strategy for algorithm %s: %v", req.Algorithm, err)
 			return nil, fmt.Errorf("failed to get signature strategy for algorithm %s: %w", req.Algorithm, err)
@@ -107,13 +107,12 @@ func (s *SignLogic) BatchCreateSignatures(ctx context.Context, reqs []*sign.Sign
 		privateKey := string(privateKeyBytes)
 		signature, err := strategy.Sign(ctx, privateKey, req.Data)
 		if err != nil {
-			logc.Errorf(ctx, "failed to sign transaction %s: %v", req.RequestId, err)
+			logc.Errorf(ctx, "failed to sign data %s: %v", req.Data, err)
 			continue // 跳过签名失败的请求
 		}
 
 		response := &sign.SignatureResponse{
-			RequestId: req.RequestId,
-			Signature: signature,
+			Data:      signature,
 			PublicKey: req.PublicKey,
 		}
 
@@ -126,12 +125,13 @@ func (s *SignLogic) BatchCreateSignatures(ctx context.Context, reqs []*sign.Sign
 func (s *SignLogic) VerifySignature(ctx context.Context, req *sign.VerifyRequest) (*sign.VerifyResponse, error) {
 	logc.Infof(ctx, "VerifySignature request: %v", req)
 
-	if req == nil || req.RequestId == "" || req.Signature == "" || req.PublicKey == "" {
+	if req == nil || req.Signature == "" || req.PublicKey == "" {
 		return nil, errs.NewParamErr("invalid verification request parameters")
 	}
 
 	// 获取签名策略
-	strategy, err := s.getStrategy(req.Algorithm)
+	strategy, err := s.getStrategy(req.Algorithm, req.ChainName)
+
 	if err != nil {
 		return nil, fmt.Errorf("failed to get signature strategy: %w", err)
 	}
@@ -153,16 +153,15 @@ func (s *SignLogic) VerifySignature(ctx context.Context, req *sign.VerifyRequest
 
 func (s *SignLogic) GenerateKeyPairs(ctx context.Context, req *sign.GenerateKeyPairsRequest) (*sign.GenerateKeyPairsResponse, error) {
 	count := req.Count
-	algorithm := req.Algorithm
-
-	logc.Infof(ctx, "GenerateKeyPairs request: count=%d, algorithm=%s", count, algorithm)
+	logc.Infof(ctx, "GenerateKeyPairs request: count=%d, req=%v", count, req)
 
 	if count <= 0 || count > 100 {
 		return nil, errs.NewParamErr("invalid count parameter")
 	}
 
 	// 获取签名策略
-	strategy, err := s.getStrategy(algorithm)
+	strategy, err := s.getStrategy(req.Algorithm, req.ChainName)
+
 	if err != nil {
 		return nil, fmt.Errorf("failed to get signature strategy: %w", err)
 	}
@@ -189,7 +188,6 @@ func (s *SignLogic) GenerateKeyPairs(ctx context.Context, req *sign.GenerateKeyP
 	}
 
 	return &sign.GenerateKeyPairsResponse{
-		RequestId:  req.RequestId,
 		PublicKeys: resData,
 	}, nil
 }

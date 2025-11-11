@@ -45,12 +45,19 @@ func (s *SolanaClient) GetBlockNum(ctx context.Context) (uint64, error) {
 }
 
 // GetTransactionsByBlockNum implements IChainRpcClient.
-func (s *SolanaClient) GetTransactionsByBlockNum(ctx context.Context, blockNum *big.Int) ([]*types.Transaction, error) {
+func (s *SolanaClient) GetTransactionsByBlockNum(ctx context.Context, blockNum *big.Int) ([]*types.Transaction, *types.Block, error) {
+
 	// 使用区块号获取区块信息
 	block, err := s.client.GetBlock(ctx, uint64(blockNum.Int64()))
 	if err != nil {
 		logc.Errorf(ctx, "GetTransactionsByBlockNum GetBlock failed, err: %v", err)
-		return nil, err
+		return nil, nil, err
+	}
+	retBlock := &types.Block{
+		BlockNumber: big.NewInt(int64(*block.BlockHeight)),
+		BlockHash:   block.Blockhash.String(),
+		ParentHash:  block.PreviousBlockhash.String(),
+		Timestamp:   block.BlockTime.Time().Unix(),
 	}
 
 	var transactions []*types.Transaction
@@ -144,7 +151,8 @@ func (s *SolanaClient) GetTransactionsByBlockNum(ctx context.Context, blockNum *
 		transactions = append(transactions, transaction)
 	}
 
-	return transactions, nil
+	return transactions, retBlock, nil
+
 }
 
 // GetBalance implements IChainRpcClient.
@@ -247,16 +255,20 @@ func (s *SolanaClient) BuildSignedRawTx(ctx context.Context, rawTxEncoded string
 }
 
 // SendTransaction implements IChainRpcClient.
-func (s *SolanaClient) SendTransaction(ctx context.Context, rawTxWithSigEncoded string) error {
+func (s *SolanaClient) SendTransaction(ctx context.Context, rawTxWithSigEncoded string) (string, error) {
 	// 解码已签名的交易
 	tx, err := solana.TransactionFromBase64(rawTxWithSigEncoded)
 	if err != nil {
 		logc.Errorf(ctx, "SendTransaction TransactionFromBase64 failed, err: %v", err)
-		return err
+		return "", err
 	}
 	// 发送交易
-	_, err = s.client.SendTransaction(ctx, tx)
-	return err
+	sig, err := s.client.SendTransaction(ctx, tx)
+	if err != nil {
+		logc.Errorf(ctx, "SendTransaction SendTransaction failed, err: %v", err)
+		return "", err
+	}
+	return sig.String(), nil
 }
 
 // GetTransactionReceipt implements IChainRpcClient.

@@ -29,6 +29,7 @@ func main() {
 	fmt.Printf("Current use chain: %s\n", *chain)
 	var c *config.Config = &config.Config{}
 	conf.MustLoad(fmt.Sprintf("etc/wallet-%s.toml", *chain), c)
+	c.Chain.ChainName = *chain
 	ctx := svc.NewServiceContext(c)
 
 	db := initDB(c)

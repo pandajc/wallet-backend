@@ -49,7 +49,7 @@ func NewChainScannerLogic(svcCtx *svc.ServiceContext,
 }
 
 type BlockTxFromChan struct {
-	BlockNumber  int64
+	Block        *types.Block
 	Transactions []*types.Transaction
 }
 
@@ -81,14 +81,15 @@ func (d *ChainScannerLogic) StartScanTask(ctx context.Context) {
 	}
 
 	for i := fromBlockNum; i <= toBlockNum; i++ {
-		transactions, err := d.chainClient.GetTransactionsByBlockNum(ctx, big.NewInt(i))
+
+		transactions, blockDTO, err := d.chainClient.GetTransactionsByBlockNum(ctx, big.NewInt(i))
 
 		if err != nil {
 			logc.Errorf(ctx, "GetTransaction break, err: %v", err)
 			break
 		}
 		bt := &BlockTxFromChan{
-			BlockNumber:  i,
+			Block:        blockDTO,
 			Transactions: transactions,
 		}
 
@@ -101,14 +102,18 @@ func (d *ChainScannerLogic) StartScanTask(ctx context.Context) {
 func (d *ChainScannerLogic) consumeTransactionBatches(ctx context.Context) {
 	logc.Infof(ctx, "consumeTransactionBatches start")
 	for bt := range d.TxChan {
-		logc.Infof(ctx, "preparing consumeTransactionBatches, block number: %v, tx count: %v", bt.BlockNumber, len(bt.Transactions))
-		d.processTransactionsBatch(ctx, bt)
+		logc.Infof(ctx, "preparing consumeTransactionBatches, block number: %v, tx count: %v", bt.Block.BlockNumber, len(bt.Transactions))
+		err := d.processTransactionsBatch(ctx, bt)
+		if err != nil {
+			logc.Errorf(ctx, "processTransactionsBatch err: %v, block number: %v", err, bt.Block.BlockNumber)
+		}
 	}
 }
 
 // 新增：处理单批交易
-func (d *ChainScannerLogic) processTransactionsBatch(ctx context.Context, bt *BlockTxFromChan) {
+func (d *ChainScannerLogic) processTransactionsBatch(ctx context.Context, bt *BlockTxFromChan) error {
 	txs := bt.Transactions
+	block := bt.Block
 	for _, tx := range txs {
 		logc.Infof(ctx, "processTransactionsBatch, tx: %v", tx)
 
@@ -202,6 +207,12 @@ func (d *ChainScannerLogic) processTransactionsBatch(ctx context.Context, bt *Bl
 		}
 
 	}
+	err := d.blockLogic.InsertBlock(ctx, block)
+	if err != nil {
+		logc.Errorf(ctx, "InsertBlock err: %v, block number: %v", err, block.BlockNumber)
+		return err
+	}
+	return nil
 }
 
 func (d *ChainScannerLogic) GetFromAndToAddressTab(ctx context.Context, from string, to string) (*model.AddressTab, *model.AddressTab, error) {

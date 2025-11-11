@@ -6,45 +6,42 @@ option go_package = "./sign";
 
 // SignatureRequest 签名请求消息
 message SignatureRequest {
-  string request_id = 1;
-  string public_key = 2;
-  string data = 3;
-  string algorithm = 4;  // 签名算法类型
+  string public_key = 1;
+  string data = 2;
+  string algorithm = 3;  // 签名算法类型
+  string chain_name = 4;
 }
 
 // SignatureResponse 签名响应消息
 message SignatureResponse {
-  string request_id = 1;
-  string signature = 2;
-  string public_key = 3;
+  string data = 1;
+  string public_key = 2;
 }
 
 // GenerateKeyPairsRequest 生成密钥对请求消息
 message GenerateKeyPairsRequest {
-  string request_id = 1;
-  int32 count = 2;       // 生成密钥对的数量
-  string algorithm = 3;  // 签名算法类型
+  int32 count = 1;       // 生成密钥对的数量
+  string algorithm = 2;  // 签名算法类型
+  string chain_name = 3;
 }
 
 // GenerateKeyPairsResponse 生成密钥对响应消息
 message GenerateKeyPairsResponse {
-  string request_id = 1;      // 请求ID
-  repeated string public_keys = 2; // 生成的公钥列表
+  repeated string public_keys = 1; // 生成的公钥列表
 }
 
 // VerifyRequest 验证请求消息
 message VerifyRequest {
-  string request_id = 1;
-  string signature = 2;
-  string data = 3;
-  string public_key = 4;
-  string algorithm = 5;
+  string signature = 1;
+  string data = 2;
+  string public_key = 3;
+  string algorithm = 4;
+  string chain_name = 5;
 }
 
 // VerifyResponse 验证响应消息
 message VerifyResponse {
-  string request_id = 1;
-  bool valid = 2;        // 签名是否有效
+  bool valid = 1;        // 签名是否有效
 }
 
 // 签名服务定义

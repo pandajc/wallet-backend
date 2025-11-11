@@ -50,15 +50,23 @@ func (e *ETHClient) GetBlockNum(ctx context.Context) (uint64, error) {
 }
 
 // GetTransaction implements IChainRpcClient.
-func (e *ETHClient) GetTransactionsByBlockNum(ctx context.Context, blockNum *big.Int) ([]*types.Transaction, error) {
+func (e *ETHClient) GetTransactionsByBlockNum(ctx context.Context, blockNum *big.Int) ([]*types.Transaction, *types.Block, error) {
 
 	block, err := e.client.BlockByNumber(ctx, blockNum)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	blockDTO := &types.Block{
+		BlockNumber: blockNum,
+		BlockHash:   block.Hash().Hex(),
+		ParentHash:  block.ParentHash().Hex(),
+		Timestamp:   int64(block.Time()),
+	}
+
 	chainID, err := e.client.NetworkID(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+
 	}
 
 	var transactions []*types.Transaction
@@ -103,7 +111,7 @@ func (e *ETHClient) GetTransactionsByBlockNum(ctx context.Context, blockNum *big
 		})
 
 	}
-	return transactions, nil
+	return transactions, blockDTO, nil
 }
 
 func (e *ETHClient) checkAndParseERC20InputData(inputData string) (bool, string, *big.Int, error) {
@@ -264,24 +272,24 @@ func (e *ETHClient) buildErc20Data(toAddress common.Address, amount *big.Int) []
 	return data
 }
 
-func (e *ETHClient) SendTransaction(ctx context.Context, rawTxWithSigHex string) error {
+func (e *ETHClient) SendTransaction(ctx context.Context, rawTxWithSigHex string) (string, error) {
 	txToBeSent := new(ethtypes.Transaction)
 	rawTxBytes, err := hex.DecodeString(rawTxWithSigHex)
 	if err != nil {
 		logc.Errorf(ctx, "DecodeString err %v", err)
-		return err
+		return "", err
 	}
 	err = rlp.DecodeBytes(rawTxBytes, &txToBeSent)
 	if err != nil {
 		logc.Errorf(ctx, "DecodeBytes err %v", err)
-		return err
+		return "", err
 	}
 	err = e.client.SendTransaction(ctx, txToBeSent)
 	if err != nil {
 		logc.Errorf(ctx, "SendTransaction err %v", err)
-		return err
+		return "", err
 	}
-	return nil
+	return txToBeSent.Hash().Hex(), nil
 }
 
 // EncodePublicKeyToAddress converts a public key to an Ethereum address
