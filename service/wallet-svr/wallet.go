@@ -65,3 +65,7 @@ func initDB(c *config.Config) *gorm.DB {
 	fmt.Printf("Database connected")
 	return db
 }
+
+// todo load chain config from db
+// todo timer
+// todo abstract queue

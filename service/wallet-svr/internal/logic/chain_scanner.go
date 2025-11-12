@@ -25,7 +25,8 @@ type ChainScannerLogic struct {
 	blockLogic       IBlockLogic
 	transactionLogic ITransactionLogic
 	balanceLogic     IBalanceLogic
-	TxChan           chan *BlockTxFromChan // 新增：交易批处理通道
+	blockTxQueue     IQueue[*BlockTxFromChan]
+	persistTxQueue   IQueue[*UpdateTxParams]
 }
 
 func NewChainScannerLogic(svcCtx *svc.ServiceContext,
@@ -43,8 +44,8 @@ func NewChainScannerLogic(svcCtx *svc.ServiceContext,
 		blockLogic:       blockLogic,
 		transactionLogic: transactionLogic,
 		balanceLogic:     balanceLogic,
-		// config chan size
-		TxChan: make(chan *BlockTxFromChan, 100), // 初始化带缓冲通道
+		blockTxQueue:     NewLocalQueue[*BlockTxFromChan](100),
+		persistTxQueue:   NewLocalQueue[*UpdateTxParams](100),
 	}
 }
 
@@ -57,7 +58,8 @@ func (d *ChainScannerLogic) StartScanTask(ctx context.Context) {
 	logc.Infof(ctx, "ChainScannerLogic start")
 
 	// 启动交易批处理协程（消费者）
-	go d.consumeTransactionBatches(ctx)
+	go d.blockTxQueue.Consume(ctx, d.processBlockTxs)
+	go d.persistTxQueue.Consume(ctx, d.updateTx)
 
 	// 定时任务开始
 	lastBlockFromDB, err := d.blockLogic.GetLatestBlock(ctx)
@@ -70,9 +72,7 @@ func (d *ChainScannerLogic) StartScanTask(ctx context.Context) {
 		logc.Errorf(ctx, "GetBlockNum err: %v", err)
 		return
 	}
-	// todo config confirmations
-
-	confirmations := 6
+	confirmations := d.svcCtx.Config.Business.Confirmations
 	latestConfirmedBlockNum := latestBlockNum - uint64(confirmations) - 1
 	fromBlockNum := int64(latestConfirmedBlockNum)
 	toBlockNum := int64(latestConfirmedBlockNum)
@@ -93,30 +93,22 @@ func (d *ChainScannerLogic) StartScanTask(ctx context.Context) {
 			Transactions: transactions,
 		}
 
-		// 将整批交易发送到通道（生产者）
-		d.TxChan <- bt
-	}
-}
-
-// 新增：消费通道中的交易批数据
-func (d *ChainScannerLogic) consumeTransactionBatches(ctx context.Context) {
-	logc.Infof(ctx, "consumeTransactionBatches start")
-	for bt := range d.TxChan {
-		logc.Infof(ctx, "preparing consumeTransactionBatches, block number: %v, tx count: %v", bt.Block.BlockNumber, len(bt.Transactions))
-		err := d.processTransactionsBatch(ctx, bt)
+		// 将整批交易发送到队列（生产者）
+		err = d.blockTxQueue.Send(ctx, bt)
 		if err != nil {
-			logc.Errorf(ctx, "processTransactionsBatch err: %v, block number: %v", err, bt.Block.BlockNumber)
+			logc.Errorf(ctx, "Send transaction batch to queue err: %v", err)
+			break
 		}
 	}
 }
 
-// 新增：处理单批交易
-func (d *ChainScannerLogic) processTransactionsBatch(ctx context.Context, bt *BlockTxFromChan) error {
+// processBlockTxs 处理单批交易
+func (d *ChainScannerLogic) processBlockTxs(ctx context.Context, bt *BlockTxFromChan) error {
+	logc.Infof(ctx, "preparing processTransactionsBatch, block number: %v, tx count: %v", bt.Block.BlockNumber, len(bt.Transactions))
 	txs := bt.Transactions
 	block := bt.Block
 	for _, tx := range txs {
 		logc.Infof(ctx, "processTransactionsBatch, tx: %v", tx)
-
 		from := tx.From
 		to := tx.To
 		fromAddressTab, toAddressTab, err := d.GetFromAndToAddressTab(ctx, from, to)
@@ -133,83 +125,111 @@ func (d *ChainScannerLogic) processTransactionsBatch(ctx context.Context, bt *Bl
 			logc.Errorf(ctx, "Abnormal transaction, from address: %v, to address: %v, tx hash: %v", from, to, tx.Hash)
 			continue
 		}
-		// 检查交易是否已确认
 		confirmed, err := d.chainClient.GetTransactionReceipt(ctx, tx.Hash)
 		if err != nil {
 			logc.Errorf(ctx, "GetTransactionReceipt err: %v, tx hash: %v", err, tx.Hash)
 			// todo retry
+			// 重试多次失败break
+			break
+		}
+		if confirmed == nil {
+			logc.Errorf(ctx, "GetTransactionReceipt return nil, tx hash: %v", tx.Hash)
 			continue
 		}
 		if confirmed.Status == 0 {
 			logc.Infof(ctx, "Transaction not confirmed, tx hash: %v", tx.Hash)
 			continue
 		}
-		db := d.svcCtx.DB
-		// todo retry
-		err = db.Transaction(func(txDB *gorm.DB) error {
-			err := d.transactionLogic.UpdateRawTxStatus(ctx, tx, confirmed, txDB)
-			if err != nil {
-				return err
-			}
-			err = d.transactionLogic.CreateTxRecord(ctx, tx, confirmed, txDB)
-			if err != nil {
-				return err
-			}
-			switch txType {
-			case constants.TxTypeDeposit:
-				// 处理存款交易
-				err = d.balanceLogic.UpsertBalance(ctx, tx.To, tx.TokenAddress, constants.AddressTypeEOA,
-					decimal.NewFromBigInt(tx.Amount, 0), txDB)
-				if err != nil {
-					logc.Errorf(ctx, "UpsertBalance err: %v, tx hash: %v", err, tx.Hash)
-					return err
-				}
-
-			case constants.TxTypeWithdraw:
-				// 处理取款交易
-				// from-withdraw wallet, to-external wallet
-				txRaw, err := d.transactionLogic.GetRawTransactionByHash(ctx, tx.Hash)
-				if err != nil {
-					logc.Errorf(ctx, "GetRawTransactionByHash err: %v, tx hash: %v", err, tx.Hash)
-					return err
-				}
-				if txRaw == nil {
-					return fmt.Errorf("raw transaction not found, tx hash: %v", tx.Hash)
-				}
-				addressTab, err := d.addressLogic.GetByID(ctx, txRaw.AddressID)
-				if err != nil {
-					logc.Errorf(ctx, "GetByID err: %v, address id: %v", err, txRaw.AddressID)
-					return err
-				}
-				if addressTab == nil {
-					return fmt.Errorf("address tab not found, address id: %v", txRaw.AddressID)
-				}
-
-				err = d.balanceLogic.DecreaseLockBalance(ctx, addressTab.Address, tx.TokenAddress,
-					decimal.NewFromBigInt(tx.Amount, 0), txDB)
-				if err != nil {
-					logc.Errorf(ctx, "DecreaseLockBalance err: %v, tx hash: %v", err, tx.Hash)
-					return err
-				}
-			case constants.TxTypeCollection:
-				// 处理归集交易
-			}
-
-			return nil
+		// 发送到持久化队列
+		err = d.persistTxQueue.Send(ctx, &UpdateTxParams{
+			Tx:        tx,
+			Confirmed: confirmed,
+			TxType:    txType,
 		})
-		if errors.Is(err, errs.ErrIdempotentOperation) {
-			logc.Infof(ctx, "IdempotentOperation, tx hash: %v", tx.Hash)
-			continue
-		}
 		if err != nil {
-			logc.Errorf(ctx, "UpdateRawTxStatusAndCreateTx err: %v, tx hash: %v", err, tx.Hash)
+			logc.Errorf(ctx, "Send transaction to persist queue err: %v, tx hash: %v", err, tx.Hash)
 			continue
 		}
-
 	}
+	// todo retry
 	err := d.blockLogic.InsertBlock(ctx, block)
 	if err != nil {
 		logc.Errorf(ctx, "InsertBlock err: %v, block number: %v", err, block.BlockNumber)
+		return err
+	}
+	return nil
+}
+
+type UpdateTxParams struct {
+	Tx        *types.Transaction
+	Confirmed *types.TransactionConfirmed
+	TxType    constants.TransactionType
+}
+
+func (d *ChainScannerLogic) updateTx(ctx context.Context, params *UpdateTxParams) error {
+
+	tx := params.Tx
+	confirmed := params.Confirmed
+	txType := params.TxType
+
+	db := d.svcCtx.DB
+	err := db.Transaction(func(txDB *gorm.DB) error {
+		err := d.transactionLogic.UpdateRawTxStatus(ctx, tx, confirmed, txDB)
+		if err != nil {
+			return err
+		}
+		err = d.transactionLogic.CreateTxRecord(ctx, tx, confirmed, txDB)
+		if err != nil {
+			return err
+		}
+		switch txType {
+		case constants.TxTypeDeposit:
+			// 处理存款交易
+			err = d.balanceLogic.UpsertBalance(ctx, tx.To, tx.TokenAddress, constants.AddressTypeEOA,
+				decimal.NewFromBigInt(tx.Amount, 0), txDB)
+			if err != nil {
+				logc.Errorf(ctx, "UpsertBalance err: %v, tx hash: %v", err, tx.Hash)
+				return err
+			}
+
+		case constants.TxTypeWithdraw:
+			// 处理取款交易
+			// from-withdraw wallet, to-external wallet
+			txRaw, err := d.transactionLogic.GetRawTransactionByHash(ctx, tx.Hash)
+			if err != nil {
+				logc.Errorf(ctx, "GetRawTransactionByHash err: %v, tx hash: %v", err, tx.Hash)
+				return err
+			}
+			if txRaw == nil {
+				return fmt.Errorf("raw transaction not found, tx hash: %v", tx.Hash)
+			}
+			addressTab, err := d.addressLogic.GetByID(ctx, txRaw.AddressID)
+			if err != nil {
+				logc.Errorf(ctx, "GetByID err: %v, address id: %v", err, txRaw.AddressID)
+				return err
+			}
+			if addressTab == nil {
+				return fmt.Errorf("address tab not found, address id: %v", txRaw.AddressID)
+			}
+
+			err = d.balanceLogic.DecreaseLockBalance(ctx, addressTab.Address, tx.TokenAddress,
+				decimal.NewFromBigInt(tx.Amount, 0), txDB)
+			if err != nil {
+				logc.Errorf(ctx, "DecreaseLockBalance err: %v, tx hash: %v", err, tx.Hash)
+				return err
+			}
+		case constants.TxTypeCollection:
+			// 处理归集交易
+		}
+
+		return nil
+	})
+	if errors.Is(err, errs.ErrIdempotentOperation) {
+		logc.Infof(ctx, "IdempotentOperation, tx hash: %v", tx.Hash)
+		return nil
+	}
+	if err != nil {
+		logc.Errorf(ctx, "UpdateRawTxStatusAndCreateTx err: %v, tx hash: %v", err, tx.Hash)
 		return err
 	}
 	return nil

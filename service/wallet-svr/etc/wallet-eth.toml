@@ -14,6 +14,15 @@ ChainRpcUrls = ["http://127.0.0.1:8545"]
 ChainID = 0
 
 [Business]
+CollectWalletAddresses         = [""]
+WithdrawWalletAddresses        = [""]
+FeeWalletAddresses =[""]
+ColdWalletAddresses =[""]
 CollectNativeTokenRemainAmount = "1000000000000000000"
 MinNativeTokenAmountForFee = "1000000000000000000"
+ScanTaskIntervalSeconds = 2
+CollectTaskIntervalSeconds   = 10
+AllocateTaskIntervalSeconds  = 30
+HotToColdTaskIntervalSeconds = 30
+Confirmations                = 6
 

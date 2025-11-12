@@ -92,6 +92,7 @@ func TestSignLogic_CreateSignature(t *testing.T) {
 			PublicKey: "pubkey123",
 			Data:      "testdata",
 			Algorithm: "ECDSA",
+			ChainName: "eth",
 		}
 
 		// 设置mock期望
@@ -99,7 +100,8 @@ func TestSignLogic_CreateSignature(t *testing.T) {
 
 		// 通过策略工厂获取ECDSA策略进行测试
 		signLogic, _ := logic.(*SignLogic)
-		strategy, err := signLogic.getStrategy("ECDSA")
+		strategy, err := signLogic.getStrategy("ECDSA", "eth")
+
 		assert.NoError(t, err)
 		assert.NotNil(t, strategy)
 
@@ -135,6 +137,7 @@ func TestSignLogic_CreateSignature(t *testing.T) {
 			PublicKey: "pubkey123",
 			Data:      "testdata",
 			Algorithm: "UNSUPPORTED",
+			ChainName: "eth",
 		}
 
 		resp, err := logic.CreateSignature(ctx, req)
@@ -153,6 +156,7 @@ func TestSignLogic_CreateSignature(t *testing.T) {
 			PublicKey: "pubkey123",
 			Data:      "testdata",
 			Algorithm: "ECDSA",
+			ChainName: "eth",
 		}
 
 		mockDao.On("Get", ctx, []byte("pubkey123")).Return([]byte(nil), errors.New("database error"))
@@ -178,7 +182,7 @@ func TestSignLogic_GenerateKeyPairs(t *testing.T) {
 
 		// 通过策略工厂获取ECDSA策略进行测试
 		signLogic, _ := logic.(*SignLogic)
-		strategy, err := signLogic.getStrategy("ECDSA")
+		strategy, err := signLogic.getStrategy("ECDSA", "eth")
 		assert.NoError(t, err)
 		assert.NotNil(t, strategy)
 
@@ -188,6 +192,7 @@ func TestSignLogic_GenerateKeyPairs(t *testing.T) {
 		resp, err := logic.GenerateKeyPairs(ctx, &sign.GenerateKeyPairsRequest{
 			Count:     int32(count),
 			Algorithm: "ECDSA",
+			ChainName: "eth",
 		})
 
 		assert.NoError(t, err)
@@ -205,7 +210,8 @@ func TestSignLogic_GenerateKeyPairs(t *testing.T) {
 
 		// 通过策略工厂获取ED25519策略进行测试
 		signLogic, _ := logic.(*SignLogic)
-		strategy, err := signLogic.getStrategy("ED25519")
+		strategy, err := signLogic.getStrategy("ED25519", "sol")
+
 		assert.NoError(t, err)
 		assert.NotNil(t, strategy)
 
@@ -215,6 +221,7 @@ func TestSignLogic_GenerateKeyPairs(t *testing.T) {
 		_, err = logic.GenerateKeyPairs(ctx, &sign.GenerateKeyPairsRequest{
 			Count:     int32(count),
 			Algorithm: "ED25519",
+			ChainName: "sol",
 		})
 
 		assert.NoError(t, err)
@@ -231,6 +238,7 @@ func TestSignLogic_GenerateKeyPairs(t *testing.T) {
 		_, err := logic.GenerateKeyPairs(ctx, &sign.GenerateKeyPairsRequest{
 			Count:     int32(count),
 			Algorithm: "ECDSA",
+			ChainName: "eth",
 		})
 
 		assert.Error(t, err)
@@ -247,6 +255,7 @@ func TestSignLogic_GenerateKeyPairs(t *testing.T) {
 		_, err := logic.GenerateKeyPairs(ctx, &sign.GenerateKeyPairsRequest{
 			Count:     int32(count),
 			Algorithm: "UNSUPPORTED",
+			ChainName: "eth",
 		})
 
 		assert.Error(t, err)
@@ -268,6 +277,7 @@ func TestSignLogic_GenerateKeyPairs(t *testing.T) {
 		_, err := logic.GenerateKeyPairs(ctx, &sign.GenerateKeyPairsRequest{
 			Count:     int32(count),
 			Algorithm: "?",
+			ChainName: "eth",
 		})
 
 		assert.Error(t, err)
@@ -284,7 +294,8 @@ func TestSignLogic_GenerateKeyPairs(t *testing.T) {
 
 		// 通过策略工厂获取ECDSA策略进行测试
 		signLogic, _ := logic.(*SignLogic)
-		strategy, err := signLogic.getStrategy("ECDSA")
+		strategy, err := signLogic.getStrategy("ECDSA", "eth")
+
 		assert.NoError(t, err)
 		assert.NotNil(t, strategy)
 
@@ -294,6 +305,7 @@ func TestSignLogic_GenerateKeyPairs(t *testing.T) {
 		_, err = logic.GenerateKeyPairs(ctx, &sign.GenerateKeyPairsRequest{
 			Count:     int32(count),
 			Algorithm: "ECDSA",
+			ChainName: "eth",
 		})
 
 		assert.Error(t, err)
@@ -311,7 +323,7 @@ func TestSignLogic_Sign(t *testing.T) {
 		localDao: mockDao,
 	}
 	algo := "ECDSA"
-	eCDSAStrategy, err := sl.getStrategy(algo)
+	eCDSAStrategy, err := sl.getStrategy(algo, "eth")
 	assert.NoError(t, err)
 	assert.NotNil(t, eCDSAStrategy)
 	kp, err := eCDSAStrategy.GenerateKeyPair(ctx)
