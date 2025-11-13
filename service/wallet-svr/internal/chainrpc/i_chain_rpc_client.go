@@ -19,4 +19,7 @@ type IChainRpcClient interface {
 	SendTransaction(ctx context.Context, rawTxWithSig string) (string, error)
 	EncodePublicKeyToAddress(ctx context.Context, publicKey string) (string, error)
 	GetAccountNextNonce(ctx context.Context, address string) (uint64, error)
+	GetTokenName(ctx context.Context, tokenAddress string) (string, error)
+	GetTokenSymbol(ctx context.Context, tokenAddress string) (string, error)
+	GetTokenDecimals(ctx context.Context, tokenAddress string) (uint8, error)
 }

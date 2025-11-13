@@ -34,6 +34,7 @@ func newTokenTab(db *gorm.DB, opts ...gen.DOOption) tokenTab {
 	_tokenTab.CollectThreshold = field.NewField(tableName, "collect_threshold")
 	_tokenTab.CreateTime = field.NewTime(tableName, "create_time")
 	_tokenTab.UpdateTime = field.NewTime(tableName, "update_time")
+	_tokenTab.TokenSymbol = field.NewString(tableName, "token_symbol")
 
 	_tokenTab.fillFieldMap()
 
@@ -51,6 +52,7 @@ type tokenTab struct {
 	CollectThreshold field.Field
 	CreateTime       field.Time
 	UpdateTime       field.Time
+	TokenSymbol      field.String
 
 	fieldMap map[string]field.Expr
 }
@@ -74,6 +76,7 @@ func (t *tokenTab) updateTableName(table string) *tokenTab {
 	t.CollectThreshold = field.NewField(table, "collect_threshold")
 	t.CreateTime = field.NewTime(table, "create_time")
 	t.UpdateTime = field.NewTime(table, "update_time")
+	t.TokenSymbol = field.NewString(table, "token_symbol")
 
 	t.fillFieldMap()
 
@@ -90,7 +93,7 @@ func (t *tokenTab) GetFieldByName(fieldName string) (field.OrderExpr, bool) {
 }
 
 func (t *tokenTab) fillFieldMap() {
-	t.fieldMap = make(map[string]field.Expr, 7)
+	t.fieldMap = make(map[string]field.Expr, 8)
 	t.fieldMap["id"] = t.ID
 	t.fieldMap["token_address"] = t.TokenAddress
 	t.fieldMap["decimals"] = t.Decimals
@@ -98,6 +101,7 @@ func (t *tokenTab) fillFieldMap() {
 	t.fieldMap["collect_threshold"] = t.CollectThreshold
 	t.fieldMap["create_time"] = t.CreateTime
 	t.fieldMap["update_time"] = t.UpdateTime
+	t.fieldMap["token_symbol"] = t.TokenSymbol
 }
 
 func (t tokenTab) clone(db *gorm.DB) tokenTab {

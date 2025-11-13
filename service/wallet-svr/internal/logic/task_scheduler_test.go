@@ -23,26 +23,17 @@ func TestTaskScheduler(t *testing.T) {
 		return nil
 	}
 
-	ts, err := NewTaskScheduler(ctx, interval, maxWaitSize, taskName, task)
-	assert.NoError(t, err)
+	ts := NewTaskScheduler(ctx, interval, maxWaitSize, taskName, task)
 	assert.NotNil(t, ts)
 
-	// 启动定时任务
 	ts.StartTimerTask()
 
-	// 等待一段时间以观察任务执行情况
 	time.Sleep(10 * time.Second)
 
-	// 验证任务执行次数
-	// 由于任务每秒触发一次但需要2秒完成，且队列容量为2，
-	// 在5秒内应该只有2个任务被执行（队列满后新任务被拒绝）
-	// assert.Equal(t, 2, executedCount)
-
-	// 关闭任务调度器
-	ts.Close()
+	ts.Stop()
 	fmt.Printf("Task %s executed %d times\n", taskName, executedCount)
 	for i := 0; i < 5; i++ {
-		fmt.Printf("Task %s queue size %d\n", taskName, ts.Size())
+		fmt.Printf("Task %s queue size %d\n", taskName, ts.WaitingLength())
 		time.Sleep(2 * time.Second)
 
 	}

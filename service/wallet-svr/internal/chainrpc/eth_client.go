@@ -8,6 +8,7 @@ import (
 	"math/big"
 	"strings"
 	"wallet-backend/internal/utils"
+	token "wallet-backend/service/wallet-svr/internal/chainrpc/abi"
 	"wallet-backend/service/wallet-svr/internal/types"
 
 	"github.com/ethereum/go-ethereum/common"
@@ -30,6 +31,7 @@ func NewETHClient(ctx context.Context, rpcUrl string) IChainRpcClient {
 		logc.Errorf(ctx, "ethclient.Dial err: %v", err)
 		panic(err)
 	}
+
 	return &ETHClient{client: client}
 }
 
@@ -37,10 +39,18 @@ func NewETHClient(ctx context.Context, rpcUrl string) IChainRpcClient {
 func (e *ETHClient) GetBalance(ctx context.Context, address, tokenAddress string) (*big.Int, error) {
 	if utils.IsNativeToken(tokenAddress) {
 		return e.client.BalanceAt(ctx, common.HexToAddress(address), nil)
-	} else {
-		// todo fixme
-		return e.client.BalanceAt(ctx, common.HexToAddress(address), nil)
 	}
+	tokenContract, err := token.NewToken(common.HexToAddress(tokenAddress), e.client)
+	if err != nil {
+		logc.Errorf(ctx, "NewToken error: %v", err)
+		return nil, err
+	}
+	balance, err := tokenContract.BalanceOf(nil, common.HexToAddress(address))
+	if err != nil {
+		logc.Errorf(ctx, "BalanceOf error: %v", err)
+		return nil, err
+	}
+	return balance, nil
 
 }
 
@@ -358,3 +368,63 @@ func (e *ETHClient) GetAccountNextNonce(ctx context.Context, address string) (ui
 // 	VerifySignedTransaction(req *account.VerifyTransactionRequest) (*account.VerifyTransactionResponse, error)
 // 	GetExtraData(req *account.ExtraDataRequest) (*account.ExtraDataResponse, error)
 // }
+
+// GetTokenName 实现ERC20代币名称查询
+func (e *ETHClient) GetTokenName(ctx context.Context, tokenAddress string) (string, error) {
+	if utils.IsNativeToken(tokenAddress) {
+		return "Ethereum", nil
+	}
+
+	contract, err := token.NewToken(common.HexToAddress(tokenAddress), e.client)
+	if err != nil {
+		logc.Errorf(ctx, "NewToken error: %v", err)
+		return "", err
+	}
+
+	name, err := contract.Name(nil)
+	if err != nil {
+		logc.Errorf(ctx, "Name call error: %v", err)
+		return "", err
+	}
+	return name, nil
+}
+
+// GetTokenSymbol 实现ERC20代币符号查询
+func (e *ETHClient) GetTokenSymbol(ctx context.Context, tokenAddress string) (string, error) {
+	if utils.IsNativeToken(tokenAddress) {
+		return "ETH", nil
+	}
+
+	contract, err := token.NewToken(common.HexToAddress(tokenAddress), e.client)
+	if err != nil {
+		logc.Errorf(ctx, "NewToken error: %v", err)
+		return "", err
+	}
+
+	symbol, err := contract.Symbol(nil)
+	if err != nil {
+		logc.Errorf(ctx, "Symbol call error: %v", err)
+		return "", err
+	}
+	return symbol, nil
+}
+
+// GetTokenDecimals 实现ERC20代币精度查询
+func (e *ETHClient) GetTokenDecimals(ctx context.Context, tokenAddress string) (uint8, error) {
+	if utils.IsNativeToken(tokenAddress) {
+		return 18, nil
+	}
+
+	contract, err := token.NewToken(common.HexToAddress(tokenAddress), e.client)
+	if err != nil {
+		logc.Errorf(ctx, "NewToken error: %v", err)
+		return 0, err
+	}
+
+	decimals, err := contract.Decimals(nil)
+	if err != nil {
+		logc.Errorf(ctx, "Decimals call error: %v", err)
+		return 0, err
+	}
+	return decimals, nil
+}

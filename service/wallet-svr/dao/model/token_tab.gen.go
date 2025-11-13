@@ -21,6 +21,7 @@ type TokenTab struct {
 	CollectThreshold decimal.Decimal `gorm:"column:collect_threshold;type:numeric(78,0);not null" json:"collect_threshold"`
 	CreateTime       time.Time       `gorm:"column:create_time;type:timestamp without time zone;not null;default:CURRENT_TIMESTAMP" json:"create_time"`
 	UpdateTime       *time.Time      `gorm:"column:update_time;type:timestamp without time zone" json:"update_time"`
+	TokenSymbol      string          `gorm:"column:token_symbol;type:character varying;not null" json:"token_symbol"`
 }
 
 // TableName TokenTab's table name

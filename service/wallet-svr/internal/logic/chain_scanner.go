@@ -25,6 +25,7 @@ type ChainScannerLogic struct {
 	blockLogic       IBlockLogic
 	transactionLogic ITransactionLogic
 	balanceLogic     IBalanceLogic
+	tokenLogic       ITokenLogic
 	blockTxQueue     IQueue[*BlockTxFromChan]
 	persistTxQueue   IQueue[*UpdateTxParams]
 }
@@ -35,6 +36,7 @@ func NewChainScannerLogic(svcCtx *svc.ServiceContext,
 	blockLogic IBlockLogic,
 	transactionLogic ITransactionLogic,
 	balanceLogic IBalanceLogic,
+	tokenLogic ITokenLogic,
 ) *ChainScannerLogic {
 
 	return &ChainScannerLogic{
@@ -44,8 +46,10 @@ func NewChainScannerLogic(svcCtx *svc.ServiceContext,
 		blockLogic:       blockLogic,
 		transactionLogic: transactionLogic,
 		balanceLogic:     balanceLogic,
-		blockTxQueue:     NewLocalQueue[*BlockTxFromChan](100),
-		persistTxQueue:   NewLocalQueue[*UpdateTxParams](100),
+		tokenLogic:       tokenLogic,
+
+		blockTxQueue:   NewLocalQueue[*BlockTxFromChan](100),
+		persistTxQueue: NewLocalQueue[*UpdateTxParams](100),
 	}
 }
 
@@ -104,18 +108,33 @@ func (d *ChainScannerLogic) StartScanTask(ctx context.Context) {
 
 // processBlockTxs 处理单批交易
 func (d *ChainScannerLogic) processBlockTxs(ctx context.Context, bt *BlockTxFromChan) error {
-	logc.Infof(ctx, "preparing processTransactionsBatch, block number: %v, tx count: %v", bt.Block.BlockNumber, len(bt.Transactions))
+	logc.Infof(ctx, "preparing processBlockTxs, block number: %v, tx count: %v", bt.Block.BlockNumber, len(bt.Transactions))
 	txs := bt.Transactions
 	block := bt.Block
 	for _, tx := range txs {
-		logc.Infof(ctx, "processTransactionsBatch, tx: %v", tx)
+		logc.Debugf(ctx, "processBlockTxs, tx: %v", tx)
 		from := tx.From
 		to := tx.To
+		tokenAddr := tx.TokenAddress
 		fromAddressTab, toAddressTab, err := d.GetFromAndToAddressTab(ctx, from, to)
 		if err != nil {
 			logc.Errorf(ctx, "GetFromAndToAddressTab err: %v, from address: %v, to address: %v", err, from, to)
 			continue
 		}
+		if len(tokenAddr) > 0 {
+			// todo retry
+			tokenTab, err := d.tokenLogic.GetTokenByAddress(ctx, tokenAddr)
+			if err != nil {
+				logc.Errorf(ctx, "GetTokenByAddress err: %v, tokenAddress: %v", err, tokenAddr)
+				// 多次失败break
+				break
+			}
+			if tokenTab == nil {
+				logc.Infof(ctx, "Token %s not in system", tokenAddr)
+				continue
+			}
+		}
+
 		txType := d.DeterminTxType(fromAddressTab, toAddressTab)
 		if txType == constants.TxTypeUnKnow {
 			logc.Infof(ctx, "UnKnow transaction, from address: %v, to address: %v, tx hash: %v", from, to, tx.Hash)
@@ -125,6 +144,8 @@ func (d *ChainScannerLogic) processBlockTxs(ctx context.Context, bt *BlockTxFrom
 			logc.Errorf(ctx, "Abnormal transaction, from address: %v, to address: %v, tx hash: %v", from, to, tx.Hash)
 			continue
 		}
+		logc.Infof(ctx, "Transaction type: %v, from address: %v, to address: %v, amount:%v, tx hash: %v", txType, from, to, tx.Amount, tx.Hash)
+
 		confirmed, err := d.chainClient.GetTransactionReceipt(ctx, tx.Hash)
 		if err != nil {
 			logc.Errorf(ctx, "GetTransactionReceipt err: %v, tx hash: %v", err, tx.Hash)
@@ -137,8 +158,7 @@ func (d *ChainScannerLogic) processBlockTxs(ctx context.Context, bt *BlockTxFrom
 			continue
 		}
 		if confirmed.Status == 0 {
-			logc.Infof(ctx, "Transaction not confirmed, tx hash: %v", tx.Hash)
-			continue
+			logc.Infof(ctx, "Transaction failed, tx hash: %v", tx.Hash)
 		}
 		// 发送到持久化队列
 		err = d.persistTxQueue.Send(ctx, &UpdateTxParams{
@@ -176,10 +196,12 @@ func (d *ChainScannerLogic) updateTx(ctx context.Context, params *UpdateTxParams
 	err := db.Transaction(func(txDB *gorm.DB) error {
 		err := d.transactionLogic.UpdateRawTxStatus(ctx, tx, confirmed, txDB)
 		if err != nil {
+			logc.Errorf(ctx, "UpdateRawTxStatus err: %v, tx hash: %v", err, tx.Hash)
 			return err
 		}
 		err = d.transactionLogic.CreateTxRecord(ctx, tx, confirmed, txDB)
 		if err != nil {
+			logc.Errorf(ctx, "CreateTxRecord err: %v, tx hash: %v", err, tx.Hash)
 			return err
 		}
 		switch txType {
@@ -211,6 +233,8 @@ func (d *ChainScannerLogic) updateTx(ctx context.Context, params *UpdateTxParams
 			if addressTab == nil {
 				return fmt.Errorf("address tab not found, address id: %v", txRaw.AddressID)
 			}
+			logc.Infof(ctx, "Withdraw transaction, withdraw user address %v, wallet address: %v, to address: %v, amount:%v, tx hash: %v",
+				addressTab.Address, tx.From, tx.To, tx.Amount, tx.Hash)
 
 			err = d.balanceLogic.DecreaseLockBalance(ctx, addressTab.Address, tx.TokenAddress,
 				decimal.NewFromBigInt(tx.Amount, 0), txDB)

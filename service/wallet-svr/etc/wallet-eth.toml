@@ -23,6 +23,7 @@ MinNativeTokenAmountForFee = "1000000000000000000"
 ScanTaskIntervalSeconds = 2
 CollectTaskIntervalSeconds   = 10
 AllocateTaskIntervalSeconds  = 30
+DepositFeeTaskIntervalSeconds = 30
 HotToColdTaskIntervalSeconds = 30
 Confirmations                = 6
 

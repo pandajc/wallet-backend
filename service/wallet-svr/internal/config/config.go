@@ -31,10 +31,11 @@ type Business struct {
 	CollectNativeTokenRemainAmount *big.Int
 	MinNativeTokenAmountForFee     *big.Int
 	// 扫块 归集 分配 热转冷 定时任务时间间隔
-	ScanTaskIntervalSeconds      int64
-	CollectTaskIntervalSeconds   int64
-	AllocateTaskIntervalSeconds  int64
-	HotToColdTaskIntervalSeconds int64
+	ScanTaskIntervalSeconds       int64
+	CollectTaskIntervalSeconds    int64
+	AllocateTaskIntervalSeconds   int64
+	DepositFeeTaskIntervalSeconds int64
+	HotToColdTaskIntervalSeconds  int64
 	// 区块确认数
 	Confirmations int
 }

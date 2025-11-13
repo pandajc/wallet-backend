@@ -36,7 +36,7 @@ func newTransactionTab(db *gorm.DB, opts ...gen.DOOption) transactionTab {
 	_transactionTab.TokenAddress = field.NewString(tableName, "token_address")
 	_transactionTab.Fee = field.NewField(tableName, "fee")
 	_transactionTab.Amount = field.NewField(tableName, "amount")
-	_transactionTab.Status = field.NewString(tableName, "status")
+	_transactionTab.Status = field.NewInt32(tableName, "status")
 	_transactionTab.TxType = field.NewString(tableName, "tx_type")
 	_transactionTab.CreateTime = field.NewTime(tableName, "create_time")
 	_transactionTab.UpdateTime = field.NewTime(tableName, "update_time")
@@ -59,7 +59,7 @@ type transactionTab struct {
 	TokenAddress field.String
 	Fee          field.Field
 	Amount       field.Field
-	Status       field.String
+	Status       field.Int32
 	TxType       field.String
 	CreateTime   field.Time
 	UpdateTime   field.Time
@@ -88,7 +88,7 @@ func (t *transactionTab) updateTableName(table string) *transactionTab {
 	t.TokenAddress = field.NewString(table, "token_address")
 	t.Fee = field.NewField(table, "fee")
 	t.Amount = field.NewField(table, "amount")
-	t.Status = field.NewString(table, "status")
+	t.Status = field.NewInt32(table, "status")
 	t.TxType = field.NewString(table, "tx_type")
 	t.CreateTime = field.NewTime(table, "create_time")
 	t.UpdateTime = field.NewTime(table, "update_time")

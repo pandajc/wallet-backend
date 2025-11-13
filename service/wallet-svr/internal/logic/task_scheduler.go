@@ -20,7 +20,7 @@ type TaskScheduler struct {
 
 // NewTaskScheduler 创建新的任务调度器
 func NewTaskScheduler(ctx context.Context, interval time.Duration, maxWaitSize int,
-	taskName string, task func(context.Context) error) (*TaskScheduler, error) {
+	taskName string, task func(context.Context) error) *TaskScheduler {
 
 	ts := &TaskScheduler{
 		buffSize:  maxWaitSize,
@@ -36,10 +36,11 @@ func NewTaskScheduler(ctx context.Context, interval time.Duration, maxWaitSize i
 	})
 	logc.Infof(ctx, "Cron job %s added with ID: %d, spec: %s", ts.taskName, entryID, spec)
 	if err != nil {
-		logc.Errorf(ctx, "Failed to add cron job %s, err: %v", ts.taskName, err)
-		return nil, err
+		msg := fmt.Sprintf("Failed to add cron job %s, err: %v", ts.taskName, err)
+		logc.Errorf(ctx, msg)
+		panic(msg)
 	}
-	return ts, nil
+	return ts
 }
 
 // schedule 调度任务执行
@@ -72,16 +73,16 @@ func (ts *TaskScheduler) consume() {
 	}
 }
 
-// Close 关闭任务调度器
-func (ts *TaskScheduler) Close() {
+// Stop 关闭任务调度器
+func (ts *TaskScheduler) Stop() {
 	logc.Infof(context.Background(), "Task %s scheduler prepared to be closed", ts.taskName)
 	ts.cron.Stop()
 	close(ts.taskQueue)
 	logc.Infof(context.Background(), "Task %s scheduler closed", ts.taskName)
 }
 
-// Size 获取当前等待队列大小
-func (ts *TaskScheduler) Size() int {
+// WaitingLength 获取当前等待队列大小
+func (ts *TaskScheduler) WaitingLength() int {
 	return len(ts.taskQueue)
 }
 

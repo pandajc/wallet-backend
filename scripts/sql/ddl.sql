@@ -64,7 +64,6 @@ CREATE TABLE block_tab (
 CREATE INDEX idx_block_tab_block_number ON block_tab USING btree (block_number);
 CREATE INDEX idx_block_tab_timestamp ON block_tab USING btree ("timestamp");
 
-
 -- token_tab definition
 
 -- Drop table
@@ -79,12 +78,11 @@ CREATE TABLE token_tab (
 	collect_threshold numeric(78) DEFAULT 0 NOT NULL,
 	create_time timestamp DEFAULT CURRENT_TIMESTAMP NOT NULL,
 	update_time timestamp NULL,
+	token_symbol varchar DEFAULT ''::character varying NOT NULL,
 	CONSTRAINT token_tab_pkey PRIMARY KEY (id),
 	CONSTRAINT token_tab_token_address_key UNIQUE (token_address)
 );
 CREATE INDEX token_tab_token_address ON token_tab USING btree (token_address);
-
-
 -- transaction_raw_tab definition
 
 -- Drop table
@@ -115,6 +113,7 @@ CREATE INDEX transaction_raw_tab_address_id_idx ON transaction_raw_tab USING btr
 CREATE INDEX transaction_raw_tab_from_address ON transaction_raw_tab USING btree (from_address);
 CREATE INDEX transaction_raw_tab_hash ON transaction_raw_tab USING btree (hash);
 CREATE INDEX transaction_raw_tab_to_address ON transaction_raw_tab USING btree (to_address);
+
 -- transaction_tab definition
 
 -- Drop table
@@ -131,7 +130,7 @@ CREATE TABLE transaction_tab (
 	token_address varchar NOT NULL,
 	fee numeric(78) NOT NULL,
 	amount numeric(78) NOT NULL,
-	status varchar NOT NULL,
+	status int4 NOT NULL,
 	tx_type varchar NOT NULL,
 	create_time timestamp DEFAULT CURRENT_TIMESTAMP NOT NULL,
 	update_time timestamp NULL,
@@ -140,4 +139,3 @@ CREATE TABLE transaction_tab (
 	CONSTRAINT transaction_tab_pkey PRIMARY KEY (id)
 );
 CREATE INDEX transaction_tab_hash ON transaction_tab USING btree (hash);
-

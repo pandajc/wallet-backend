@@ -35,16 +35,19 @@ type TransactionLogic struct {
 	sigRpc       chainrpc.ISigRPCClient
 	balanceLogic IBalanceLogic
 	addressLogic IAddressLogic
+	tokenLogic   ITokenLogic
 }
 
 func NewTransactionLogic(svcCtx *svc.ServiceContext, chainClient chainrpc.IChainRpcClient,
-	sigRpcClient chainrpc.ISigRPCClient, balanceLogic IBalanceLogic, addressLogic IAddressLogic) ITransactionLogic {
+	sigRpcClient chainrpc.ISigRPCClient, balanceLogic IBalanceLogic, addressLogic IAddressLogic,
+	tokenLogic ITokenLogic) ITransactionLogic {
 	return &TransactionLogic{
 		svcCtx:       svcCtx,
 		chainRpc:     chainClient,
 		sigRpc:       sigRpcClient,
 		balanceLogic: balanceLogic,
 		addressLogic: addressLogic,
+		tokenLogic:   tokenLogic,
 	}
 }
 
@@ -306,15 +309,24 @@ func (l *TransactionLogic) Withdraw(ctx context.Context, req *walletsvr.Withdraw
 	}
 	from := req.From
 	token := req.Token
+	if len(token) > 0 {
+		tokenTab, err := l.tokenLogic.GetTokenByAddress(ctx, token)
+		if err != nil {
+			logc.Errorf(ctx, "GetTokenByAddress err: %v", err)
+			return err
+		}
+		if tokenTab == nil {
+			return errs.NewParamErr(fmt.Sprintf("token not found, token: %s", token))
+		}
+	}
 
-	// 检查账户是否存在
 	addressTab, err := l.addressLogic.GetByAddress(ctx, from)
 	if err != nil {
 		logc.Errorf(ctx, "GetByAddress err: %v", err)
 		return err
 	}
 	if addressTab == nil {
-		return fmt.Errorf("user address not found, address: %s", from)
+		return errs.NewParamErr(fmt.Sprintf("user address not found, address: %s", from))
 	}
 	balance, err := l.balanceLogic.GetBalanceByAddressAndToken(ctx, from, token)
 	if err != nil {
@@ -322,10 +334,11 @@ func (l *TransactionLogic) Withdraw(ctx context.Context, req *walletsvr.Withdraw
 		return err
 	}
 	if balance == nil {
-		return fmt.Errorf("user balance not found, address: %s, token: %s", from, token)
+		logc.Errorf(ctx, "user balance not found, address: %s, token: %s", from, token)
+		return errs.ErrInsufficientBalance
 	}
 	if balance.Balance.BigInt().Cmp(amount) < 0 {
-		return errs.NewBizErr(errs.ErrCodeInsufficientBalance, "insufficient balance")
+		return errs.ErrInsufficientBalance
 	}
 
 	tx := &types.TransactionDTO{
@@ -396,10 +409,8 @@ func (l *TransactionLogic) CreateTxRecord(ctx context.Context, tx *types.Transac
 		TokenAddress: tx.TokenAddress,
 		Fee:          decimal.NewFromBigInt(gasFee, 0),
 		Amount:       decimal.NewFromBigInt(tx.Amount, 0),
-		Status:       fmt.Sprintf("%d", confirmed.Status),
-
-		// TxType:       string(tx.Txtype),
-		CreateTime: time.Now(),
+		Status:       int32(confirmed.Status),
+		CreateTime:   time.Now(),
 	}
 
 	logc.Infof(ctx, "CreateTxRecord txModel: %v", txModel)

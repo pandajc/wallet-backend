@@ -23,7 +23,7 @@ type TransactionTab struct {
 	TokenAddress string          `gorm:"column:token_address;type:character varying;not null" json:"token_address"`
 	Fee          decimal.Decimal `gorm:"column:fee;type:numeric(78,0);not null" json:"fee"`
 	Amount       decimal.Decimal `gorm:"column:amount;type:numeric(78,0);not null" json:"amount"`
-	Status       string          `gorm:"column:status;type:character varying;not null" json:"status"`
+	Status       int32           `gorm:"column:status;type:integer;not null" json:"status"`
 	TxType       string          `gorm:"column:tx_type;type:character varying;not null" json:"tx_type"`
 	CreateTime   time.Time       `gorm:"column:create_time;type:timestamp without time zone;not null;default:CURRENT_TIMESTAMP" json:"create_time"`
 	UpdateTime   *time.Time      `gorm:"column:update_time;type:timestamp without time zone" json:"update_time"`

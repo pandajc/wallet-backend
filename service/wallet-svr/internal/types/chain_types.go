@@ -37,7 +37,7 @@ type TransactionConfirmed struct {
 	BlockNumber       *big.Int // 区块号
 	BlockHash         string   // 区块哈希
 	Hash              string   // 交易hash
-	Status            uint     // 状态（0：未完成，1：已完成）
+	Status            uint     // 状态（0：失败，1：成功）
 	GasUsed           *big.Int // gas消耗
 	EffectiveGasPrice *big.Int // 有效gas价格，包含小费
 }
