@@ -3,42 +3,43 @@ package logic
 import (
 	"context"
 	"math/rand"
+	"sync"
 	"time"
 	"wallet-backend/internal/errs"
 	"wallet-backend/service/wallet-svr/dao/model"
 	"wallet-backend/service/wallet-svr/dao/query"
 	"wallet-backend/service/wallet-svr/internal/chainrpc"
 	"wallet-backend/service/wallet-svr/internal/svc"
+	"wallet-backend/service/wallet-svr/pb/walletsvr"
 
-	"github.com/patrickmn/go-cache"
 	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/logc"
 )
 
 type ITokenLogic interface {
 	GetTokenCollectThreshold(ctx context.Context, tokenAddress string) (decimal.Decimal, error)
-	AddToken(ctx context.Context, tokenAddress string, collectThreshold decimal.Decimal) error
+	AddToken(ctx context.Context, req *walletsvr.AddTokenReq) error
 	GetTokenByAddress(ctx context.Context, tokenAddress string) (*model.TokenTab, error)
 }
 
 type TokenLogic struct {
 	svcCtx      *svc.ServiceContext
-	tokenCache  *cache.Cache
 	chainClient chainrpc.IChainRpcClient
 }
 
 func NewTokenLogic(svcCtx *svc.ServiceContext, chainClient chainrpc.IChainRpcClient) ITokenLogic {
 	return &TokenLogic{
 		svcCtx:      svcCtx,
-		tokenCache:  cache.New(time.Minute, time.Hour),
 		chainClient: chainClient,
 	}
 }
 
 func (l *TokenLogic) GetTokenCollectThreshold(ctx context.Context, tokenAddress string) (decimal.Decimal, error) {
 
+	cacheKey := "tokenCollectThreshold:" + tokenAddress
+
 	// 尝试从缓存中获取阈值
-	if threshold, found := l.tokenCache.Get(tokenAddress); found {
+	if threshold, found := l.svcCtx.LocalCache.Get(cacheKey); found {
 		return threshold.(decimal.Decimal), nil
 	}
 	// todo 使用golang的原生锁加锁查库
@@ -54,11 +55,11 @@ func (l *TokenLogic) GetTokenCollectThreshold(ctx context.Context, tokenAddress 
 	for _, t := range allTokens {
 		// 过期时间改为加一个随机数，避免缓存雪崩
 		randNum := rand.Intn(10)
-		l.tokenCache.Set(t.TokenAddress, t.CollectThreshold, time.Hour+time.Duration(randNum)*time.Minute)
+		l.svcCtx.LocalCache.Set(cacheKey, t.CollectThreshold, time.Hour+time.Duration(randNum)*time.Minute)
 	}
 
 	// 再次尝试从缓存中获取所需的阈值
-	if threshold, found := l.tokenCache.Get(tokenAddress); found {
+	if threshold, found := l.svcCtx.LocalCache.Get(cacheKey); found {
 		return threshold.(decimal.Decimal), nil
 	}
 
@@ -66,8 +67,28 @@ func (l *TokenLogic) GetTokenCollectThreshold(ctx context.Context, tokenAddress 
 
 }
 
+func AA(fs []func() error) {
+
+	wg := sync.WaitGroup{}
+	wg.Add(len(fs))
+	var err error
+	for _, f := range fs {
+		err = f()
+		if err != nil {
+			break
+		}
+	}
+
+}
+
 // 写一个插入一条token_tab记录的方法
-func (l *TokenLogic) AddToken(ctx context.Context, tokenAddress string, collectThreshold decimal.Decimal) error {
+func (l *TokenLogic) AddToken(ctx context.Context, req *walletsvr.AddTokenReq) error {
+	tokenAddress := req.GetTokenAddress()
+	collectThreshold, err := decimal.NewFromString(req.GetCollectThreshold())
+	if err != nil {
+		logc.Errorf(ctx, "NewFromString err: %v", err)
+		return errs.NewParamErr("collectThreshold format error")
+	}
 	tokenTab, err := l.GetTokenByAddress(ctx, tokenAddress)
 	if err != nil {
 		logc.Errorf(ctx, "GetTokenByAddress err: %v", err)
@@ -76,6 +97,8 @@ func (l *TokenLogic) AddToken(ctx context.Context, tokenAddress string, collectT
 	if tokenTab != nil {
 		return errs.NewParamErr("token already exists")
 	}
+
+	// 改为3个请求同时发送然后收集结果，使用go的并发
 	tokenName, err := l.chainClient.GetTokenName(ctx, tokenAddress)
 	if err != nil {
 		logc.Errorf(ctx, "GetTokenName err: %v", err)
@@ -110,8 +133,9 @@ func (l *TokenLogic) AddToken(ctx context.Context, tokenAddress string, collectT
 
 // GetTokenByAddress 根据token地址获取token记录
 func (l *TokenLogic) GetTokenByAddress(ctx context.Context, tokenAddress string) (*model.TokenTab, error) {
+	cacheKey := "tokenTab:" + tokenAddress
 	// 尝试从缓存中获取token记录
-	if tokenTab, found := l.tokenCache.Get(tokenAddress); found {
+	if tokenTab, found := l.svcCtx.LocalCache.Get(cacheKey); found {
 		return tokenTab.(*model.TokenTab), nil
 	}
 
@@ -121,7 +145,7 @@ func (l *TokenLogic) GetTokenByAddress(ctx context.Context, tokenAddress string)
 		return nil, err
 	}
 	// 缓存token记录
-	l.tokenCache.Set(tokenAddress, tokenTab, time.Minute)
+	l.svcCtx.LocalCache.Set(cacheKey, tokenTab, time.Minute)
 
 	return tokenTab, nil
 }

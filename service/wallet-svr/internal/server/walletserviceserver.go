@@ -16,11 +16,16 @@ type WalletServiceServer struct {
 	walletsvr.UnimplementedWalletServiceServer
 	addressLogic     logic.IAddressLogic
 	transactionLogic logic.ITransactionLogic
+	tokenLogic       logic.ITokenLogic
 }
 
-func NewWalletServiceServer(svcCtx *svc.ServiceContext) *WalletServiceServer {
+func NewWalletServiceServer(svcCtx *svc.ServiceContext, addressLogic logic.IAddressLogic,
+	transactionLogic logic.ITransactionLogic, tokenLogic logic.ITokenLogic) *WalletServiceServer {
 	return &WalletServiceServer{
-		svcCtx: svcCtx,
+		svcCtx:           svcCtx,
+		addressLogic:     addressLogic,
+		transactionLogic: transactionLogic,
+		tokenLogic:       tokenLogic,
 	}
 }
 
@@ -40,4 +45,12 @@ func (s *WalletServiceServer) ApplyAccounts(ctx context.Context, in *walletsvr.A
 		return nil, err
 	}
 	return &walletsvr.ApplyAccountsResp{Data: accounts}, nil
+}
+
+func (s *WalletServiceServer) AddToken(ctx context.Context, req *walletsvr.AddTokenReq) (*walletsvr.AddTokenResp, error) {
+	err := s.tokenLogic.AddToken(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	return &walletsvr.AddTokenResp{}, nil
 }

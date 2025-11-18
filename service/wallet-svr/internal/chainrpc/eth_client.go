@@ -8,7 +8,9 @@ import (
 	"math/big"
 	"strings"
 	"wallet-backend/internal/utils"
+
 	token "wallet-backend/service/wallet-svr/internal/chainrpc/abi"
+	"wallet-backend/service/wallet-svr/internal/svc"
 	"wallet-backend/service/wallet-svr/internal/types"
 
 	"github.com/ethereum/go-ethereum/common"
@@ -23,16 +25,18 @@ import (
 
 type ETHClient struct {
 	client *ethclient.Client
+	svcCtx *svc.ServiceContext
 }
 
-func NewETHClient(ctx context.Context, rpcUrl string) IChainRpcClient {
+func NewETHClient(ctx context.Context, svcCtx *svc.ServiceContext) IChainRpcClient {
+	rpcUrl := svcCtx.Config.Chain.ChainRpcUrls[0]
 	client, err := ethclient.Dial(rpcUrl)
 	if err != nil {
 		logc.Errorf(ctx, "ethclient.Dial err: %v", err)
 		panic(err)
 	}
+	return &ETHClient{client: client, svcCtx: svcCtx}
 
-	return &ETHClient{client: client}
 }
 
 // GetBalance implements IChainRpcClient.
@@ -369,7 +373,7 @@ func (e *ETHClient) GetAccountNextNonce(ctx context.Context, address string) (ui
 // 	GetExtraData(req *account.ExtraDataRequest) (*account.ExtraDataResponse, error)
 // }
 
-// GetTokenName 实现ERC20代币名称查询
+// GetTokenName 实现ERC20token名称查询
 func (e *ETHClient) GetTokenName(ctx context.Context, tokenAddress string) (string, error) {
 	if utils.IsNativeToken(tokenAddress) {
 		return "Ethereum", nil
@@ -389,7 +393,7 @@ func (e *ETHClient) GetTokenName(ctx context.Context, tokenAddress string) (stri
 	return name, nil
 }
 
-// GetTokenSymbol 实现ERC20代币符号查询
+// GetTokenSymbol 实现ERC20token符号查询
 func (e *ETHClient) GetTokenSymbol(ctx context.Context, tokenAddress string) (string, error) {
 	if utils.IsNativeToken(tokenAddress) {
 		return "ETH", nil
@@ -409,7 +413,7 @@ func (e *ETHClient) GetTokenSymbol(ctx context.Context, tokenAddress string) (st
 	return symbol, nil
 }
 
-// GetTokenDecimals 实现ERC20代币精度查询
+// GetTokenDecimals 实现ERC20token精度查询
 func (e *ETHClient) GetTokenDecimals(ctx context.Context, tokenAddress string) (uint8, error) {
 	if utils.IsNativeToken(tokenAddress) {
 		return 18, nil

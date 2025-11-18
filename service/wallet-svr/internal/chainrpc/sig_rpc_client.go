@@ -7,8 +7,9 @@ import (
 	sign "wallet-backend/service/sign-svr/pb/sign"
 	"wallet-backend/service/wallet-svr/internal/svc"
 
+	"github.com/zeromicro/go-zero/core/conf"
 	"github.com/zeromicro/go-zero/core/logc"
-	"google.golang.org/grpc"
+	"github.com/zeromicro/go-zero/zrpc"
 )
 
 // SigRPCClient 实现ISigRPCClient接口，用于调用sign-svr的签名服务
@@ -18,9 +19,13 @@ type SigRPCClient struct {
 }
 
 // NewSigRPCClient 创建新的签名RPC客户端
-func NewSigRPCClient(conn *grpc.ClientConn, svcCtx *svc.ServiceContext) *SigRPCClient {
+func NewSigRPCClient(svcCtx *svc.ServiceContext) ISigRPCClient {
+	clientConf := zrpc.RpcClientConf{}
+	conf.FillDefault(&clientConf) // 填充默认值，比如 trace 透传等，参考服务配置说明
+	clientConf.Target = "dns:///127.0.0.1:8081"
+	conn := zrpc.MustNewClient(clientConf)
 	return &SigRPCClient{
-		client: sign.NewSignServiceClient(conn),
+		client: sign.NewSignServiceClient(conn.Conn()),
 		svcCtx: svcCtx,
 	}
 }

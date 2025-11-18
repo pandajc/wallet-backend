@@ -103,11 +103,11 @@ func (s *SolanaClient) GetTransactionsByBlockNum(ctx context.Context, blockNum *
 					}
 				}
 			} else if programID == solana.TokenProgramID {
-				// 处理SPL代币转账
+				// 处理SPLtoken转账
 				isToken = true
-				// 解析SPL代币转账指令数据
+				// 解析SPLtoken转账指令数据
 				if len(inst.Data) >= 1 {
-					// SPL代币转账指令的第一个字节是instruction index
+					// SPLtoken转账指令的第一个字节是instruction index
 					instructionIndex := inst.Data[0]
 
 					// 0x3 是Transfer指令的索引
@@ -336,14 +336,14 @@ func (s *SolanaClient) GetTokenName(ctx context.Context, tokenAddress string) (s
 	// 	return "SOL", nil
 	// }
 
-	// // 解析代币元数据账户地址
+	// // 解析token元数据账户地址
 	// mintKey, err := solana.PublicKeyFromBase58(tokenAddress)
 	// if err != nil {
 	// 	logc.Errorf(ctx, "GetTokenName PublicKeyFromBase58 failed, err: %v", err)
 	// 	return "", err
 	// }
 
-	// // 查询代币元数据账户
+	// // 查询token元数据账户
 	// metadataAccount, err := solana.FindTokenMetadataAddress(mintKey)
 	// if err != nil {
 	// 	logc.Errorf(ctx, "FindTokenMetadataAddress failed, err: %v", err)
@@ -357,7 +357,7 @@ func (s *SolanaClient) GetTokenName(ctx context.Context, tokenAddress string) (s
 	// 	return "", err
 	// }
 
-	// // 解析元数据中的代币名称（偏移量=44，长度=32）
+	// // 解析元数据中的token名称（偏移量=44，长度=32）
 	// if len(accountInfo.Value.Data.GetBinary()) >= 76 {
 	// 	nameBytes := accountInfo.Value.Data.GetBinary()[44:76]
 	// 	return string(bytes.TrimRight(nameBytes, "\x00")), nil
@@ -372,14 +372,14 @@ func (s *SolanaClient) GetTokenSymbol(ctx context.Context, tokenAddress string) 
 	// 	return "SOL", nil
 	// }
 
-	// // 解析代币元数据账户地址
+	// // 解析token元数据账户地址
 	// mintKey, err := solana.PublicKeyFromBase58(tokenAddress)
 	// if err != nil {
 	// 	logc.Errorf(ctx, "GetTokenSymbol PublicKeyFromBase58 failed, err: %v", err)
 	// 	return "", err
 	// }
 
-	// // 查询代币元数据账户
+	// // 查询token元数据账户
 	// metadataAccount, err := solana.FindTokenMetadataAddress(mintKey)
 	// if err != nil {
 	// 	logc.Errorf(ctx, "FindTokenMetadataAddress failed, err: %v", err)
@@ -393,7 +393,7 @@ func (s *SolanaClient) GetTokenSymbol(ctx context.Context, tokenAddress string) 
 	// 	return "", err
 	// }
 
-	// // 解析元数据中的代币符号（偏移量=12，长度=8）
+	// // 解析元数据中的token符号（偏移量=12，长度=8）
 	// if len(accountInfo.Value.Data.GetBinary()) >= 20 {
 	// 	symbolBytes := accountInfo.Value.Data.GetBinary()[12:20]
 	// 	return string(bytes.TrimRight(symbolBytes, "\x00")), nil
@@ -405,18 +405,18 @@ func (s *SolanaClient) GetTokenSymbol(ctx context.Context, tokenAddress string) 
 // GetTokenDecimals implements IChainRpcClient.
 func (s *SolanaClient) GetTokenDecimals(ctx context.Context, tokenAddress string) (uint8, error) {
 	// if tokenAddress == "" {
-	// 	// 原生SOL代币，精度固定为9
+	// 	// 原生SOLtoken，精度固定为9
 	// 	return 9, nil
 	// }
 
-	// // 解析代币元数据账户地址
+	// // 解析token元数据账户地址
 	// mintKey, err := solana.PublicKeyFromBase58(tokenAddress)
 	// if err != nil {
 	// 	logc.Errorf(ctx, "GetTokenDecimals PublicKeyFromBase58 failed, err: %v", err)
 	// 	return 0, err
 	// }
 
-	// // 查询代币元数据账户
+	// // 查询token元数据账户
 	// metadataAccount, err := solana.FindTokenMetadataAddress(mintKey)
 	// if err != nil {
 	// 	logc.Errorf(ctx, "FindTokenMetadataAddress failed, err: %v", err)
@@ -430,7 +430,7 @@ func (s *SolanaClient) GetTokenDecimals(ctx context.Context, tokenAddress string
 	// 	return 0, err
 	// }
 
-	// // 解析元数据中的代币精度（偏移量=44，长度=1）
+	// // 解析元数据中的token精度（偏移量=44，长度=1）
 	// if len(accountInfo.Value.Data.GetBinary()) >= 45 {
 	// 	return accountInfo.Value.Data.GetBinary()[44], nil
 	// }

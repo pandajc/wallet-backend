@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"time"
 
 	"wallet-backend/internal/constants"
 	"wallet-backend/internal/errs"
@@ -18,6 +19,11 @@ import (
 	"gorm.io/gorm"
 )
 
+type IChainScannerLogic interface {
+	StartScan(ctx context.Context)
+	StartInternalTasks(ctx context.Context)
+}
+
 type ChainScannerLogic struct {
 	svcCtx           *svc.ServiceContext
 	chainClient      chainrpc.IChainRpcClient
@@ -26,8 +32,10 @@ type ChainScannerLogic struct {
 	transactionLogic ITransactionLogic
 	balanceLogic     IBalanceLogic
 	tokenLogic       ITokenLogic
-	blockTxQueue     IQueue[*BlockTxFromChan]
-	persistTxQueue   IQueue[*UpdateTxParams]
+	internalLogic    IInternalLogic
+
+	blockTxQueue   IQueue[*BlockTxFromChan]
+	persistTxQueue IQueue[*UpdateTxParams]
 }
 
 func NewChainScannerLogic(svcCtx *svc.ServiceContext,
@@ -37,7 +45,9 @@ func NewChainScannerLogic(svcCtx *svc.ServiceContext,
 	transactionLogic ITransactionLogic,
 	balanceLogic IBalanceLogic,
 	tokenLogic ITokenLogic,
-) *ChainScannerLogic {
+	internalLogic IInternalLogic,
+
+) IChainScannerLogic {
 
 	return &ChainScannerLogic{
 		svcCtx:           svcCtx,
@@ -47,6 +57,7 @@ func NewChainScannerLogic(svcCtx *svc.ServiceContext,
 		transactionLogic: transactionLogic,
 		balanceLogic:     balanceLogic,
 		tokenLogic:       tokenLogic,
+		internalLogic:    internalLogic,
 
 		blockTxQueue:   NewLocalQueue[*BlockTxFromChan](100),
 		persistTxQueue: NewLocalQueue[*UpdateTxParams](100),
@@ -58,13 +69,26 @@ type BlockTxFromChan struct {
 	Transactions []*types.Transaction
 }
 
-func (d *ChainScannerLogic) StartScanTask(ctx context.Context) {
+func (d *ChainScannerLogic) StartInternalTasks(ctx context.Context) {
+	tasks := d.internalLogic.NewInternalTasks(ctx, d.svcCtx)
+	for _, t := range tasks {
+		t.StartTimerTask()
+	}
+	logc.Infof(ctx, "ChainScannerLogic internal tasks started")
+}
+
+func (d *ChainScannerLogic) StartScan(ctx context.Context) {
 	logc.Infof(ctx, "ChainScannerLogic start")
 
 	// 启动交易批处理协程（消费者）
 	go d.blockTxQueue.Consume(ctx, d.processBlockTxs)
 	go d.persistTxQueue.Consume(ctx, d.updateTx)
+	task := NewTaskScheduler(ctx, time.Duration(d.svcCtx.Config.Business.ScanTaskIntervalSeconds)*time.Second,
+		2, "ScanBlock", func(ctx context.Context) error { d.ScanTask(ctx); return nil })
+	task.StartTimerTask()
+}
 
+func (d *ChainScannerLogic) ScanTask(ctx context.Context) {
 	// 定时任务开始
 	lastBlockFromDB, err := d.blockLogic.GetLatestBlock(ctx)
 	if err != nil {

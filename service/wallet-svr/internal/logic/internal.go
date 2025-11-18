@@ -18,6 +18,7 @@ import (
 )
 
 type IInternalLogic interface {
+	NewInternalTasks(ctx context.Context, svcCtx *svc.ServiceContext) []*TaskScheduler
 }
 
 type InternalLogic struct {
@@ -29,34 +30,32 @@ type InternalLogic struct {
 	svcCtx           *svc.ServiceContext
 }
 
-func NewInternalLogic(svcCtx *svc.ServiceContext) IInternalLogic {
+func NewInternalLogic(svcCtx *svc.ServiceContext, chainRpcClient chainrpc.IChainRpcClient,
+	balanceLogic IBalanceLogic, transactionLogic ITransactionLogic, tokenLogic ITokenLogic,
+	addressLogic IAddressLogic) IInternalLogic {
 	return &InternalLogic{
-		svcCtx: svcCtx,
-		// todo rpc client instance
-		chainRpcClient: nil,
+		svcCtx:           svcCtx,
+		chainRpcClient:   chainRpcClient,
+		balanceLogic:     balanceLogic,
+		transactionLogic: transactionLogic,
+		tokenLogic:       tokenLogic,
+		addressLogic:     addressLogic,
 	}
 }
 
-func (l *InternalLogic) newTasks(ctx context.Context, svcCtx *svc.ServiceContext) []*TaskScheduler {
+func (l *InternalLogic) NewInternalTasks(ctx context.Context, svcCtx *svc.ServiceContext) []*TaskScheduler {
 
 	var tasks []*TaskScheduler
 	conf := svcCtx.Config.Business
-	tasks = append(tasks, NewTaskScheduler(ctx, time.Duration(conf.CollectTaskIntervalSeconds)*time.Second, 1, "归集任务", func(ctx context.Context) error { l.CollectTask(ctx); return nil }))
-
-	tasks = append(tasks, NewTaskScheduler(ctx, time.Duration(conf.DepositFeeTaskIntervalSeconds)*time.Second, 1, "手续费充值", func(ctx context.Context) error { l.DepositFeeTask(ctx); return nil }))
-	tasks = append(tasks, NewTaskScheduler(ctx, time.Duration(conf.AllocateTaskIntervalSeconds)*time.Second, 1, "资金分配", func(ctx context.Context) error { l.AllocateTask(ctx); return nil }))
+	tasks = append(tasks, NewTaskScheduler(ctx, time.Duration(conf.CollectTaskIntervalSeconds)*time.Second,
+		1, string(constants.TxTypeCollection), func(ctx context.Context) error { l.CollectTask(ctx); return nil }))
+	tasks = append(tasks, NewTaskScheduler(ctx, time.Duration(conf.DepositFeeTaskIntervalSeconds)*time.Second,
+		1, string(constants.TxTypeDepositFee), func(ctx context.Context) error { l.DepositFeeTask(ctx); return nil }))
+	tasks = append(tasks, NewTaskScheduler(ctx, time.Duration(conf.AllocateTaskIntervalSeconds)*time.Second,
+		1, string(constants.TxTypeAllocate), func(ctx context.Context) error { l.AllocateTask(ctx); return nil }))
 	// tasks = append(tasks, NewTaskScheduler(ctx, time.Duration(conf.HotToColdTaskIntervalSeconds)*time.Second, 1, "热钱包迁移", func(ctx context.Context) error { l.HotToColdTask(ctx); return nil }))
-	// tasks = append(tasks, NewTaskScheduler(ctx, time.Duration(conf.ScanTaskIntervalSeconds)*time.Second, 1, "扫描", func(ctx context.Context) error { l.ScanTask(ctx); return nil }))
-	// todo scan task
 	// todo hot to cold
 	return tasks
-}
-
-func (l *InternalLogic) StartTasks(ctx context.Context) {
-	tasks := l.newTasks(ctx, l.svcCtx)
-	for _, t := range tasks {
-		t.StartTimerTask()
-	}
 }
 
 func (l *InternalLogic) CollectTask(ctx context.Context) {

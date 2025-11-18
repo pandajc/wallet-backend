@@ -8,7 +8,7 @@ message WithdrawReq {
   string from = 1;
   string to = 2;  // 提现地址
   string amount = 3;   // 提现金额
-  string token = 4;    // 代币类型（可选，空表示主币）
+  string token = 4;    // token类型（可选，空表示主币）
 }
 
 // Withdraw响应消息
@@ -37,6 +37,17 @@ message ApplyAccountsResp {
     }
 }
 
+// AddToken请求消息
+message AddTokenReq {
+  string token_address = 1;    // 合约地址
+  string collect_threshold = 2;  // 收集阈值
+}
+
+// AddToken响应消息
+message AddTokenResp {
+    int32 code = 1;  
+    string msg = 2;
+}
 
 
 // 钱包服务定义
@@ -46,4 +57,8 @@ service WalletService {
   
   // 申请账户接口
   rpc ApplyAccounts(ApplyAccountsReq) returns (ApplyAccountsResp);
+  
+  // 添加token接口
+  rpc AddToken(AddTokenReq) returns (AddTokenResp);
+
 }
