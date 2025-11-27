@@ -28,7 +28,7 @@ type ETHClient struct {
 	svcCtx *svc.ServiceContext
 }
 
-func NewETHClient(ctx context.Context, svcCtx *svc.ServiceContext) IChainRpcClient {
+func newETHClient(ctx context.Context, svcCtx *svc.ServiceContext) IChainRpcClient {
 	rpcUrl := svcCtx.Config.Chain.ChainRpcUrls[0]
 	client, err := ethclient.Dial(rpcUrl)
 	if err != nil {

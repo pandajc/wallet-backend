@@ -16,7 +16,7 @@ import (
 
 var Set = wire.NewSet(
 	chainrpc.NewSigRPCClient,
-	chainrpc.NewETHClient,
+	chainrpc.NewChainRpcClient,
 	server.NewWalletServiceServer,
 	svc.NewServiceContext,
 	logic.NewAddressLogic,

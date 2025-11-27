@@ -22,7 +22,7 @@ type SolanaClient struct {
 }
 
 // NewSolanaClient creates a new Solana RPC client
-func NewSolanaClient(ctx context.Context, rpcUrl string) IChainRpcClient {
+func newSolanaClient(ctx context.Context, rpcUrl string) IChainRpcClient {
 	client := rpc.New(rpcUrl)
 	return &SolanaClient{client: client}
 }

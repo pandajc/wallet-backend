@@ -20,7 +20,7 @@ import (
 
 func InitApp(ctx context.Context, c *config.Config) *App {
 	serviceContext := svc.NewServiceContext(c)
-	iChainRpcClient := chainrpc.NewETHClient(ctx, serviceContext)
+	iChainRpcClient := chainrpc.NewChainRpcClient(ctx, serviceContext)
 	iSigRPCClient := chainrpc.NewSigRPCClient(serviceContext)
 	iAddressLogic := logic.NewAddressLogic(serviceContext, iChainRpcClient, iSigRPCClient)
 	iBalanceLogic := logic.NewBalanceLogic(serviceContext)
@@ -36,7 +36,7 @@ func InitApp(ctx context.Context, c *config.Config) *App {
 
 // wire.go:
 
-var Set = wire.NewSet(chainrpc.NewSigRPCClient, chainrpc.NewETHClient, server.NewWalletServiceServer, svc.NewServiceContext, logic.NewAddressLogic, logic.NewTransactionLogic, logic.NewChainScannerLogic, logic.NewBalanceLogic, logic.NewBlockLogic, logic.NewInternalLogic, logic.NewTokenLogic)
+var Set = wire.NewSet(chainrpc.NewSigRPCClient, chainrpc.NewChainRpcClient, server.NewWalletServiceServer, svc.NewServiceContext, logic.NewAddressLogic, logic.NewTransactionLogic, logic.NewChainScannerLogic, logic.NewBalanceLogic, logic.NewBlockLogic, logic.NewInternalLogic, logic.NewTokenLogic)
 
 type App struct {
 	WalletServiceServer *server.WalletServiceServer

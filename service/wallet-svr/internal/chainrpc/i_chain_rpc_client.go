@@ -3,8 +3,13 @@ package chainrpc
 import (
 	"context"
 	"math/big"
+	"wallet-backend/service/wallet-svr/internal/svc"
 	"wallet-backend/service/wallet-svr/internal/types"
 )
+
+func NewChainRpcClient(ctx context.Context, serviceContext *svc.ServiceContext) IChainRpcClient {
+	return newETHClient(ctx, serviceContext)
+}
 
 type IChainRpcClient interface {
 	GetBlockNum(ctx context.Context) (uint64, error)

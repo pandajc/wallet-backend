@@ -2,9 +2,12 @@ Name = "wallet.rpc"
 ListenOn = "0.0.0.0:8080"
 
 
-[Etcd]
-Hosts = [ "127.0.0.1:2379" ]
-Key = "wallet.rpc"
+# [Etcd]
+# Hosts = [ "127.0.0.1:2379" ]
+# Key = "wallet.rpc"
+
+[SigSvrRpcClientConf]
+Endpoints = ["0.0.0.0:8081"]
 
 [Database]
 # DSN = "root:123456@tcp(127.0.0.1:3306)/wallet?charset=utf8mb4&parseTime=True&loc=Local"
