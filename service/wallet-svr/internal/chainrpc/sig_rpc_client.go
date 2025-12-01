@@ -10,7 +10,15 @@ import (
 	"github.com/zeromicro/go-zero/core/conf"
 	"github.com/zeromicro/go-zero/core/logc"
 	"github.com/zeromicro/go-zero/zrpc"
+	"google.golang.org/grpc" // 新增：引入 gRPC 包
 )
+
+// 新增：定义 gRPC 客户端拦截器，用于打印入参和出参
+func LoggingInterceptor(ctx context.Context, method string, req, reply interface{}, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
+	err := invoker(ctx, method, req, reply, cc, opts...)
+	logc.Infof(ctx, "gRPC response: method=%s, input=%+v, output=%+v, error=%v", method, req, reply, err)
+	return err
+}
 
 // SigRPCClient 实现ISigRPCClient接口，用于调用sign-svr的签名服务
 type SigRPCClient struct {
@@ -21,9 +29,10 @@ type SigRPCClient struct {
 // NewSigRPCClient 创建新的签名RPC客户端
 func NewSigRPCClient(svcCtx *svc.ServiceContext) ISigRPCClient {
 	clientConf := zrpc.RpcClientConf{}
-	conf.FillDefault(&clientConf) // 填充默认值，比如 trace 透传等，参考服务配置说明
+	conf.FillDefault(&clientConf) // 填充默认值，比如 trace 透传等
 	clientConf.Target = "dns:///127.0.0.1:8081"
-	conn := zrpc.MustNewClient(clientConf)
+	clientConf.NonBlock = true
+	conn := zrpc.MustNewClient(clientConf, zrpc.WithUnaryClientInterceptor(LoggingInterceptor))
 	return &SigRPCClient{
 		client: sign.NewSignServiceClient(conn.Conn()),
 		svcCtx: svcCtx,
@@ -60,6 +69,7 @@ func (s *SigRPCClient) GenerateKeyPairs(ctx context.Context, count int, sigAlg c
 	req := &sign.GenerateKeyPairsRequest{
 		Count:     int32(count),
 		Algorithm: string(sigAlg),
+		ChainName: s.svcCtx.Config.Chain.ChainName,
 	}
 
 	// 调用远程生成密钥对服务

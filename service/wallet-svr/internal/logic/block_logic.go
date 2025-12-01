@@ -2,10 +2,13 @@ package logic
 
 import (
 	"context"
+	"errors"
 	"time"
 	"wallet-backend/service/wallet-svr/dao/model"
 	"wallet-backend/service/wallet-svr/dao/query"
 	"wallet-backend/service/wallet-svr/internal/types"
+
+	"gorm.io/gorm"
 )
 
 type IBlockLogic interface {
@@ -32,5 +35,12 @@ func (l *BlockLogic) InsertBlock(ctx context.Context, block *types.Block) error 
 }
 
 func (l *BlockLogic) GetLatestBlock(ctx context.Context) (*model.BlockTab, error) {
-	return query.Q.BlockTab.WithContext(ctx).Order(query.BlockTab.BlockNumber.Desc()).First()
+	blockTab, err := query.Q.BlockTab.WithContext(ctx).Order(query.BlockTab.BlockNumber.Desc()).First()
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return blockTab, nil
 }

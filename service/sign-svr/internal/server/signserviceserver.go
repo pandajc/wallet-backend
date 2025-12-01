@@ -21,7 +21,7 @@ type SignServiceServer struct {
 }
 
 func NewSignServiceServer(svcCtx *svc.ServiceContext) *SignServiceServer {
-	dao, err := dao.NewLevelDBDao(svcCtx.Config.DBPath)
+	dao, err := dao.NewLevelDBDao(svcCtx.Config.Database.DBPath)
 	if err != nil {
 		fmt.Printf("NewLevelDBDao err: %v \n", err)
 		panic(err)

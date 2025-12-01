@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/ecdsa"
 	"encoding/hex"
-	"fmt"
 	"math/big"
 	"strings"
 	"wallet-backend/internal/utils"
@@ -308,31 +307,17 @@ func (e *ETHClient) SendTransaction(ctx context.Context, rawTxWithSigHex string)
 
 // EncodePublicKeyToAddress converts a public key to an Ethereum address
 func (e *ETHClient) EncodePublicKeyToAddress(ctx context.Context, publicKey string) (string, error) {
-	// Remove 0x prefix if present
-	publicKey = strings.TrimPrefix(publicKey, "0x")
 
-	// Decode the public key from hex
-	pubKeyBytes, err := hex.DecodeString(publicKey)
+	pubKeyBytes, err := hexutil.Decode(publicKey)
 	if err != nil {
+		logc.Errorf(ctx, "Decode String err %v", err)
 		return "", err
 	}
-
-	// Check if the public key is compressed (33 bytes with 0x02 or 0x03 prefix)
 	var pubKey *ecdsa.PublicKey
-	if len(pubKeyBytes) == 33 && (pubKeyBytes[0] == 0x02 || pubKeyBytes[0] == 0x03) {
-		// Decompress the public key
-		pubKey, err = crypto.DecompressPubkey(pubKeyBytes)
-		if err != nil {
-			return "", err
-		}
-	} else if len(pubKeyBytes) == 65 && pubKeyBytes[0] == 0x04 {
-		// Uncompressed public key, parse it directly
-		pubKey, err = crypto.UnmarshalPubkey(pubKeyBytes)
-		if err != nil {
-			return "", err
-		}
-	} else {
-		return "", fmt.Errorf("invalid public key length or format: %d", len(pubKeyBytes))
+	pubKey, err = crypto.UnmarshalPubkey(pubKeyBytes)
+	if err != nil {
+		logc.Errorf(ctx, "UnmarshalPubkey err %v", err)
+		return "", err
 	}
 
 	// Convert the public key to an Ethereum address

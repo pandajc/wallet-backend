@@ -36,9 +36,9 @@ func (s *SignLogic) getStrategy(algorithm, chainName string) (SignStrategy, erro
 	chainName = strings.ToUpper(chainName)
 	strategyKey := fmt.Sprintf("%s-%s", algorithm, chainName)
 	switch strategyKey {
-	case "ECDSA-ETH":
+	case "ECDSA-ETHEREUM":
 		return &ECDSAEthStrategy{}, nil
-	case "ED25519-SOL":
+	case "ED25519-SOLANA":
 		return &Ed25519Strategy{}, nil
 	default:
 		return nil, fmt.Errorf("unsupported algorithm: %s, chainName: %s", algorithm, chainName)

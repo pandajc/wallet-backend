@@ -11,11 +11,13 @@ Endpoints = ["0.0.0.0:8081"]
 
 [Database]
 # DSN = "root:123456@tcp(127.0.0.1:3306)/wallet?charset=utf8mb4&parseTime=True&loc=Local"
-DSN = "host=localhost user=postgres password=123456 dbname=wallet-eth port=5432 sslmode=disable TimeZone=Asia/Shanghai"
+DSN = "host=localhost user=postgres password=postgres dbname=wallet_eth port=5432 sslmode=disable TimeZone=Asia/Shanghai"
 
 [Chain]
 ChainRpcUrls = ["http://127.0.0.1:8545"]
 ChainID = 0
+ChainName = "ethereum"
+
 
 [Business]
 CollectWalletAddresses         = [""]

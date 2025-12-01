@@ -10,6 +10,7 @@ import (
 	"wallet-backend/service/wallet-svr/pb/walletsvr"
 
 	"github.com/zeromicro/go-zero/core/conf"
+	"github.com/zeromicro/go-zero/core/logc"
 	"github.com/zeromicro/go-zero/core/service"
 	"github.com/zeromicro/go-zero/zrpc"
 	"google.golang.org/grpc"
@@ -24,8 +25,9 @@ func main() {
 	fmt.Printf("Current use chain: %s\n", *chain)
 	var c *config.Config = &config.Config{}
 	conf.MustLoad(fmt.Sprintf("etc/wallet-%s.toml", *chain), c)
-	c.Chain.ChainName = *chain
-
+	fmt.Printf("Config: %v\n", c)
+	var logConf logc.LogConf
+	logc.MustSetup(logConf)
 	ctx := context.Background()
 	app := wireinject.InitApp(ctx, c)
 

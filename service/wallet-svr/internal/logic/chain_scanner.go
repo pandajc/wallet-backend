@@ -105,7 +105,7 @@ func (d *ChainScannerLogic) ScanTask(ctx context.Context) {
 	fromBlockNum := int64(latestConfirmedBlockNum)
 	toBlockNum := int64(latestConfirmedBlockNum)
 	if lastBlockFromDB != nil {
-		toBlockNum = int64(lastBlockFromDB.BlockNumber + 1)
+		fromBlockNum = int64(lastBlockFromDB.BlockNumber + 1)
 	}
 
 	for i := fromBlockNum; i <= toBlockNum; i++ {
