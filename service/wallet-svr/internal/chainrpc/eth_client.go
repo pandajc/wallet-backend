@@ -58,8 +58,12 @@ func (e *ETHClient) GetBalance(ctx context.Context, address, tokenAddress string
 }
 
 // GetBlockNum implements IChainRpcClient.
-func (e *ETHClient) GetBlockNum(ctx context.Context) (uint64, error) {
-	return e.client.BlockNumber(ctx)
+func (e *ETHClient) GetBlockNum(ctx context.Context) (int64, error) {
+	blockNum, err := e.client.BlockNumber(ctx)
+	if err != nil {
+		return 0, err
+	}
+	return int64(blockNum), nil
 }
 
 // GetTransaction implements IChainRpcClient.
@@ -110,7 +114,7 @@ func (e *ETHClient) GetTransactionsByBlockNum(ctx context.Context, blockNum *big
 		}
 
 		transactions = append(transactions, &types.Transaction{
-			BlockNumber:  blockNum,
+			BlockNumber:  block.Number(),
 			BlockHash:    block.Hash().Hex(),
 			Hash:         tx.Hash().Hex(),
 			From:         sender.Hex(),
@@ -208,10 +212,11 @@ func (e *ETHClient) BuildRawTx(ctx context.Context, txParam types.TransactionDTO
 		return "", err
 	}
 	to := common.HexToAddress(txParam.ToAddress)
-	if utils.IsNativeToken(txParam.TokenAddress) {
+	var dataBytes []byte
+	if !utils.IsNativeToken(txParam.TokenAddress) {
 		to = common.HexToAddress(txParam.TokenAddress)
+		dataBytes = e.buildErc20Data(to, txParam.Amount)
 	}
-	dataBytes := e.buildErc20Data(to, txParam.Amount)
 	dTx := &ethtypes.DynamicFeeTx{
 		ChainID:   chainID,
 		Nonce:     txParam.Nonce,
@@ -297,6 +302,13 @@ func (e *ETHClient) SendTransaction(ctx context.Context, rawTxWithSigHex string)
 		logc.Errorf(ctx, "DecodeBytes err %v", err)
 		return "", err
 	}
+	js, er := txToBeSent.MarshalJSON()
+	if er != nil {
+		logc.Errorf(ctx, "SendTransaction MarshalJSON err:%v", err)
+	} else {
+		logc.Infof(ctx, "SendTransaction txToBeSent: %s", js)
+	}
+
 	err = e.client.SendTransaction(ctx, txToBeSent)
 	if err != nil {
 		logc.Errorf(ctx, "SendTransaction err %v", err)

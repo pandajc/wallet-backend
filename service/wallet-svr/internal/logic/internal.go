@@ -46,16 +46,43 @@ func NewInternalLogic(svcCtx *svc.ServiceContext, chainRpcClient chainrpc.IChain
 func (l *InternalLogic) NewInternalTasks(ctx context.Context, svcCtx *svc.ServiceContext) []*TaskScheduler {
 
 	var tasks []*TaskScheduler
-	conf := svcCtx.Config.Business
-	tasks = append(tasks, NewTaskScheduler(ctx, time.Duration(conf.CollectTaskIntervalSeconds)*time.Second,
-		1, string(constants.TxTypeCollection), func(ctx context.Context) error { l.CollectTask(ctx); return nil }))
-	tasks = append(tasks, NewTaskScheduler(ctx, time.Duration(conf.DepositFeeTaskIntervalSeconds)*time.Second,
-		1, string(constants.TxTypeDepositFee), func(ctx context.Context) error { l.DepositFeeTask(ctx); return nil }))
-	tasks = append(tasks, NewTaskScheduler(ctx, time.Duration(conf.AllocateTaskIntervalSeconds)*time.Second,
-		1, string(constants.TxTypeAllocate), func(ctx context.Context) error { l.AllocateTask(ctx); return nil }))
+	// conf := svcCtx.Config.Business
+	// tasks = append(tasks, NewTaskScheduler(ctx, time.Duration(conf.CollectTaskIntervalSeconds)*time.Second,
+	// 	1, string(constants.TxTypeCollection), func(ctx context.Context) error { l.CollectTask(ctx); return nil }))
+	// tasks = append(tasks, NewTaskScheduler(ctx, time.Duration(conf.DepositFeeTaskIntervalSeconds)*time.Second,
+	// 	1, string(constants.TxTypeDepositFee), func(ctx context.Context) error { l.DepositFeeTask(ctx); return nil }))
+	// tasks = append(tasks, NewTaskScheduler(ctx, time.Duration(conf.AllocateTaskIntervalSeconds)*time.Second,
+	// 	1, string(constants.TxTypeAllocate), func(ctx context.Context) error { l.AllocateTask(ctx); return nil }))
 	// tasks = append(tasks, NewTaskScheduler(ctx, time.Duration(conf.HotToColdTaskIntervalSeconds)*time.Second, 1, "热钱包迁移", func(ctx context.Context) error { l.HotToColdTask(ctx); return nil }))
 	// todo hot to cold
+	tasks = append(tasks, NewTaskScheduler(ctx, 5*time.Second, 1, "SendTransaction", func(ctx context.Context) error {
+		l.SendTxTask(ctx)
+		return nil
+	}))
 	return tasks
+}
+
+func (l *InternalLogic) SendTxTask(ctx context.Context) {
+	PaginatedLoop(ctx, 100, func(ctx context.Context, offset int, limit int) (interface{}, error) {
+		status := []constants.TxStatus{constants.TxStatusCreateUnsigned}
+		txps, err := l.transactionLogic.ListRawTxsByPage(ctx, status, offset, limit)
+		if err != nil {
+			logc.Errorf(ctx, "ListRawTxsByPage err: %v", err)
+			return nil, err
+		}
+		if len(txps) == 0 {
+			return nil, nil
+		}
+		for _, txp := range txps {
+			err = l.transactionLogic.SendRawTransaction(ctx, txp.ID)
+			if err != nil {
+				logc.Errorf(ctx, "SendRawTransaction err: %v, txID: %v", err, txp.ID)
+				continue
+			}
+		}
+		return nil, nil
+	})
+
 }
 
 func (l *InternalLogic) CollectTask(ctx context.Context) {
@@ -227,11 +254,24 @@ func (l *InternalLogic) AllocateTask(ctx context.Context) {
 				return nil, nil
 			}
 			for _, b := range bals {
+				bal, err := l.chainRpcClient.GetBalance(ctx, collectWalletAddr, b.TokenAddress)
+				if err != nil {
+					logc.Errorf(ctx, "GetBalance err: %v", err)
+					return nil, err
+				}
+				// bigint如何比较是否大于0
+				if bal.Cmp(big.NewInt(1000000000000000000)) < 0 {
+					continue
+				}
+
+				balDecimal := decimal.NewFromBigInt(bal, 0)
+				amount := MultiplyBigIntWithFloat(balDecimal.BigInt(), float64(wal.rate))
 				txDTOs = append(txDTOs, &types.TransactionDTO{
 					Txtype:       wal.txType,
 					FromAddress:  collectWalletAddr,
 					ToAddress:    wal.to,
 					TokenAddress: b.TokenAddress,
+					Amount:       amount,
 				})
 			}
 			return nil, nil

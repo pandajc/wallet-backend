@@ -101,9 +101,17 @@ func (d *ChainScannerLogic) ScanTask(ctx context.Context) {
 		return
 	}
 	confirmations := d.svcCtx.Config.Business.Confirmations
-	latestConfirmedBlockNum := latestBlockNum - uint64(confirmations) - 1
-	fromBlockNum := int64(latestConfirmedBlockNum)
-	toBlockNum := int64(latestConfirmedBlockNum)
+	latestConfirmedBlockNum := int64(latestBlockNum) - (int64(confirmations)) - 1
+	if confirmations == 0 {
+		latestConfirmedBlockNum = int64(latestBlockNum)
+	}
+
+	if latestConfirmedBlockNum < 1 {
+		logc.Infof(ctx, "latestConfirmedBlockNum %v is less than 1", latestConfirmedBlockNum)
+		return
+	}
+	fromBlockNum := latestConfirmedBlockNum
+	toBlockNum := latestConfirmedBlockNum
 	if lastBlockFromDB != nil {
 		fromBlockNum = int64(lastBlockFromDB.BlockNumber + 1)
 	}
@@ -120,6 +128,7 @@ func (d *ChainScannerLogic) ScanTask(ctx context.Context) {
 			Block:        blockDTO,
 			Transactions: transactions,
 		}
+		logc.Infof(ctx, "Block %v has %v transactions", blockDTO.BlockNumber, len(transactions))
 
 		// 将整批交易发送到队列（生产者）
 		err = d.blockTxQueue.Send(ctx, bt)
@@ -217,12 +226,16 @@ func (d *ChainScannerLogic) updateTx(ctx context.Context, params *UpdateTxParams
 	txType := params.TxType
 
 	db := d.svcCtx.DB
-	err := db.Transaction(func(txDB *gorm.DB) error {
-		err := d.transactionLogic.UpdateRawTxStatus(ctx, tx, confirmed, txDB)
-		if err != nil {
-			logc.Errorf(ctx, "UpdateRawTxStatus err: %v, tx hash: %v", err, tx.Hash)
-			return err
+	err := db.Transaction(func(txDB *gorm.DB) (err error) {
+
+		if txType != constants.TxTypeDeposit {
+			err = d.transactionLogic.UpdateRawTxStatus(ctx, tx, confirmed, txDB)
+			if err != nil {
+				logc.Errorf(ctx, "UpdateRawTxStatus err: %v, tx hash: %v", err, tx.Hash)
+				return err
+			}
 		}
+
 		err = d.transactionLogic.CreateTxRecord(ctx, tx, confirmed, txDB)
 		if err != nil {
 			logc.Errorf(ctx, "CreateTxRecord err: %v, tx hash: %v", err, tx.Hash)

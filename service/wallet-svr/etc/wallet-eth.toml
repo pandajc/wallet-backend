@@ -20,16 +20,17 @@ ChainName = "ethereum"
 
 
 [Business]
-CollectWalletAddresses         = [""]
-WithdrawWalletAddresses        = [""]
-FeeWalletAddresses =[""]
+CollectWalletAddresses         = ["0xa3048B5eE6334E7CEC34aCbCFdf0C7e917F3E75f"]
+WithdrawWalletAddresses        = ["0x334A3083B47B1D645dc29EA9C69999C4b4f587f3"]
+FeeWalletAddresses =["0x3cD55eC1010264f65725918b71631BAD0eE6f547"]
 ColdWalletAddresses =[""]
 CollectNativeTokenRemainAmount = "1000000000000000000"
 MinNativeTokenAmountForFee = "1000000000000000000"
-ScanTaskIntervalSeconds = 2
-CollectTaskIntervalSeconds   = 10
+ScanTaskIntervalSeconds = 5
+CollectTaskIntervalSeconds   = 30
 AllocateTaskIntervalSeconds  = 30
 DepositFeeTaskIntervalSeconds = 30
 HotToColdTaskIntervalSeconds = 30
-Confirmations                = 6
+# 配置0方便调试
+Confirmations                = 0
 

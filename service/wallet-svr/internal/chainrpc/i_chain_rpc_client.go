@@ -12,7 +12,7 @@ func NewChainRpcClient(ctx context.Context, serviceContext *svc.ServiceContext) 
 }
 
 type IChainRpcClient interface {
-	GetBlockNum(ctx context.Context) (uint64, error)
+	GetBlockNum(ctx context.Context) (int64, error)
 	GetTransactionsByBlockNum(ctx context.Context, blockNum *big.Int) ([]*types.Transaction, *types.Block, error)
 	GetTransactionReceipt(ctx context.Context, hash string) (*types.TransactionConfirmed, error)
 	GetBalance(ctx context.Context, address, tokenAddress string) (*big.Int, error)

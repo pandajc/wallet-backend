@@ -37,6 +37,9 @@ func (e *ECDSAEthStrategy) Sign(ctx context.Context, privateKeyStr, data string)
 		logc.Errorf(ctx, "failed to parse private key: %v", err)
 		return "", fmt.Errorf("failed to parse private key: %w", err)
 	}
+	// 正常不允许打印，这里只为了调试
+	logc.Infof(ctx, "private key %v", privateKeyStr)
+
 	signedTx, err := ethtypes.SignTx(dynamicFeeTx, ethtypes.LatestSignerForChainID(dt.ChainID), privateKey)
 	if err != nil {
 		logc.Errorf(ctx, "failed to sign transaction: %v", err)

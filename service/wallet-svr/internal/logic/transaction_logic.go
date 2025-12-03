@@ -21,12 +21,14 @@ import (
 )
 
 type ITransactionLogic interface {
-	CreateNoSignTransaction(ctx context.Context, tx *types.TransactionDTO) error
+	CreateNoSignTransaction(ctx context.Context, tx *types.TransactionDTO, db *gorm.DB) error
 	BatchCreateNoSignTransaction(ctx context.Context, txs []*types.TransactionDTO) error
 	Withdraw(ctx context.Context, req *walletsvr.WithdrawReq) error
 	UpdateRawTxStatus(ctx context.Context, tx *types.Transaction, confirmed *types.TransactionConfirmed, db *gorm.DB) error
 	CreateTxRecord(ctx context.Context, tx *types.Transaction, confirmed *types.TransactionConfirmed, db *gorm.DB) error
 	GetRawTransactionByHash(ctx context.Context, hash string) (*model.TransactionRawTab, error)
+	SendRawTransaction(ctx context.Context, txID int64) error
+	ListRawTxsByPage(ctx context.Context, status []constants.TxStatus, offset int, limit int) ([]*model.TransactionRawTab, error)
 }
 
 type TransactionLogic struct {
@@ -51,7 +53,7 @@ func NewTransactionLogic(svcCtx *svc.ServiceContext, chainClient chainrpc.IChain
 	}
 }
 
-func (l *TransactionLogic) CreateNoSignTransaction(ctx context.Context, tx *types.TransactionDTO) error {
+func (l *TransactionLogic) CreateNoSignTransaction(ctx context.Context, tx *types.TransactionDTO, db *gorm.DB) error {
 	logc.Infof(ctx, "CreateNoSignTransaction tx: %v", tx)
 
 	gasLimit, err := l.chainRpc.GetGasLimit(ctx, tx.TokenAddress)
@@ -75,9 +77,14 @@ func (l *TransactionLogic) CreateNoSignTransaction(ctx context.Context, tx *type
 		Status:               string(constants.TxStatusCreateUnsigned),
 		TxType:               string(tx.Txtype),
 		CreateTime:           time.Now(),
+		AddressID:            tx.AddressID,
+	}
+	trt := query.TransactionRawTab
+	if db != nil {
+		trt = &query.Use(db).TransactionRawTab
 	}
 	logc.Infof(ctx, "CreateNoSignTransaction txRawModel: %v", txRawModel)
-	return query.TransactionRawTab.WithContext(ctx).Create(txRawModel)
+	return trt.WithContext(ctx).Create(txRawModel)
 }
 
 func (l *TransactionLogic) getFeeInfo(ctx context.Context, tokenAddress string) (
@@ -176,7 +183,7 @@ func (l *TransactionLogic) CreateInternalTransaction(ctx context.Context, tx *ty
 		ToAddress:    tx.ToAddress,
 		TokenAddress: tx.TokenAddress,
 		Amount:       tx.Amount,
-	})
+	}, nil)
 }
 
 func (l *TransactionLogic) BatchCreateNoSignTransaction(ctx context.Context, txs []*types.TransactionDTO) error {
@@ -254,12 +261,14 @@ func (l *TransactionLogic) SendRawTransaction(ctx context.Context, txID int64) e
 	}
 
 	rawTxHex, err := l.chainRpc.BuildRawTx(ctx, types.TransactionDTO{
-		FromAddress:  tx.FromAddress,
-		ToAddress:    tx.ToAddress,
-		TokenAddress: tx.TokenAddress,
-		Amount:       tx.Amount.BigInt(),
-		Nonce:        nonce,
-		GasLimit:     int64(tx.GasLimit),
+		FromAddress:          tx.FromAddress,
+		ToAddress:            tx.ToAddress,
+		TokenAddress:         tx.TokenAddress,
+		Amount:               tx.Amount.BigInt(),
+		Nonce:                nonce,
+		GasLimit:             int64(tx.GasLimit),
+		MaxFeePerGas:         tx.MaxFeePerGas.BigInt(),
+		MaxPriorityFeePerGas: tx.MaxPriorityFeePerGas.BigInt(),
 	})
 	if err != nil {
 		logc.Errorf(ctx, "BuildRawTx err: %v", err)
@@ -300,6 +309,29 @@ func (l *TransactionLogic) SendRawTransaction(ctx context.Context, txID int64) e
 		Status:    &status,
 	}
 	return l.UpdateRawTransaction(ctx, txp, nil)
+}
+
+func (l *TransactionLogic) ListRawTxsByPage(ctx context.Context, status []constants.TxStatus, offset int, limit int) ([]*model.TransactionRawTab, error) {
+	trt := query.TransactionRawTab
+	do := trt.WithContext(ctx)
+
+	// 根据status过滤
+	if len(status) > 0 {
+		statusStr := make([]string, 0, len(status))
+		for _, s := range status {
+			statusStr = append(statusStr, string(s))
+		}
+		do = do.Where(trt.Status.In(statusStr...))
+	}
+
+	// 获取数据
+	transactions, err := do.Offset(offset).Limit(limit).Order(trt.ID.Asc()).Find()
+	if err != nil {
+		logc.Errorf(ctx, "ListRawTxsByPage find err: %v", err)
+		return nil, err
+	}
+
+	return transactions, nil
 }
 
 func (l *TransactionLogic) Withdraw(ctx context.Context, req *walletsvr.WithdrawReq) error {
@@ -349,7 +381,20 @@ func (l *TransactionLogic) Withdraw(ctx context.Context, req *walletsvr.Withdraw
 		Txtype:       constants.TxTypeWithdraw,
 		AddressID:    addressTab.ID,
 	}
-	return l.CreateNoSignTransaction(ctx, tx)
+	db := l.svcCtx.DB
+	return db.Transaction(func(txDB *gorm.DB) error {
+		err = l.balanceLogic.LockBalance(ctx, addressTab.Address, token, decimal.NewFromBigInt(amount, 0), txDB)
+		if err != nil {
+			logc.Errorf(ctx, "LockBalance err: %v, address: %s, token: %s, amount: %s", err, addressTab.Address, token, amount.String())
+			return err
+		}
+		err = l.CreateNoSignTransaction(ctx, tx, txDB)
+		if err != nil {
+			logc.Errorf(ctx, "CreateNoSignTransaction err: %v, address: %s, token: %s, amount: %s", err, addressTab.Address, token, amount.String())
+			return err
+		}
+		return nil
+	})
 }
 
 // 更新原始交易记录状态
@@ -360,14 +405,19 @@ func (l *TransactionLogic) UpdateRawTxStatus(ctx context.Context, tx *types.Tran
 		return errs.NewParamErr("transaction or confirmed is nil")
 	}
 
-	// 使用gorm的UpdateSimple方法构建查询条件：hash存在且status不为"1"
 	trt := query.TransactionRawTab
 	if db != nil {
 		trt = &query.Use(db).TransactionRawTab
 	}
-	// 使用gorm的UpdateSimple方法执行带条件的更新
-	result, err := trt.WithContext(ctx).Where(query.TransactionRawTab.Hash.Eq(confirmed.Hash), query.TransactionRawTab.Status.Neq("1")).
-		UpdateSimple(trt.Status.Value(fmt.Sprintf("%d", confirmed.Status)), trt.UpdateTime.Value(time.Now()))
+	var statusStr string
+	if confirmed.Status == 1 {
+		statusStr = string(constants.TxStatusSuccess)
+	} else {
+		statusStr = string(constants.TxStatusFailed)
+	}
+	result, err := trt.WithContext(ctx).Where(query.TransactionRawTab.Hash.Eq(confirmed.Hash),
+		query.TransactionRawTab.Status.Eq(string(constants.TxStatusBroadcasted))).
+		UpdateSimple(trt.Status.Value(statusStr), trt.UpdateTime.Value(time.Now()))
 
 	if err != nil {
 		logc.Errorf(ctx, "UpdateRawTxStatus update err: %v", err)

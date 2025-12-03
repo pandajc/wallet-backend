@@ -34,14 +34,14 @@ func (s *SolanaClient) GetGasLimit(ctx context.Context, token string) (uint64, e
 }
 
 // GetBlockNum implements IChainRpcClient.
-func (s *SolanaClient) GetBlockNum(ctx context.Context) (uint64, error) {
+func (s *SolanaClient) GetBlockNum(ctx context.Context) (int64, error) {
 	// 获取最新的区块信息
 	slot, err := s.client.GetSlot(ctx, rpc.CommitmentFinalized)
 	if err != nil {
 		logc.Errorf(ctx, "GetBlockNum GetSlot failed, err: %v", err)
 		return 0, err
 	}
-	return uint64(slot), nil
+	return int64(slot), nil
 }
 
 // GetTransactionsByBlockNum implements IChainRpcClient.

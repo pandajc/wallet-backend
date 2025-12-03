@@ -17,9 +17,8 @@ const (
 	TxStatusCreateUnsigned TxStatus = "create_unsigned"
 	TxStatusSigned         TxStatus = "signed"
 	TxStatusBroadcasted    TxStatus = "broadcasted"
-	TxStatusWalletDone     TxStatus = "wallet_done"
-	TxStatusNotified       TxStatus = "notified"
 	TxStatusSuccess        TxStatus = "success"
+	TxStatusFailed         TxStatus = "failed"
 )
 
 type AddressType string

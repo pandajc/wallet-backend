@@ -7,11 +7,11 @@
 CREATE TABLE addresse_tab (
 	id bigserial NOT NULL,
 	address varchar NOT NULL,
-	address_type bpchar(10) DEFAULT 'eoa'::bpchar NOT NULL,
+	address_type varchar DEFAULT 'eoa' NOT NULL,
 	public_key varchar NOT NULL,
 	create_time timestamp DEFAULT CURRENT_TIMESTAMP NOT NULL,
 	CONSTRAINT addresse_tab_address_key UNIQUE (address),
-	CONSTRAINT addresse_tab_address_type_check CHECK ((address_type = ANY (ARRAY['eoa'::bpchar, 'collect'::bpchar, 'withdraw'::bpchar, 'fee'::bpchar, 'cold'::bpchar]))) NOT VALID,
+	CONSTRAINT addresse_tab_address_type_check CHECK (((address_type)::text = ANY (ARRAY['eoa'::text, 'collect'::text, 'withdraw'::text, 'fee'::text, 'cold'::text]))) NOT VALID,
 	CONSTRAINT addresse_tab_pkey PRIMARY KEY (id)
 );
 CREATE INDEX idx_address_tab_address ON addresse_tab USING btree (address);

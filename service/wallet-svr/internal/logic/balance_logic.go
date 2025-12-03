@@ -74,7 +74,7 @@ func (l *BalanceLogic) UpsertBalance(ctx context.Context, address, tokenAddress 
 	sql := `
 		INSERT INTO balance_tab (address, token_address, address_type, create_time, balance, lock_balance)
 		VALUES (?, ?, ?, ?, ?, ?)
-		ON DUPLICATE KEY UPDATE balance = balance + ?, update_time = ?
+		ON CONFLICT (address, token_address) DO update SET balance = balance_tab.balance + ?, update_time = ?
 	`
 	now := time.Now()
 	args := []interface{}{
