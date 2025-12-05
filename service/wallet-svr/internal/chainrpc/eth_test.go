@@ -15,6 +15,7 @@ import (
 	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/ethereum/go-ethereum/ethclient"
 	"github.com/ethereum/go-ethereum/rlp"
+	"github.com/stretchr/testify/assert"
 )
 
 var (
@@ -190,4 +191,43 @@ func TestOfficialSendTransaction(t *testing.T) {
 		t.Errorf("cl.SendTransaction err: %v", err)
 
 	}
+}
+
+func TestData(t *testing.T) {
+	ethClient := newETHClient(context.Background(), &svc.ServiceContext{
+		Config: &config.Config{
+			Chain: config.ChainConfig{
+				ChainRpcUrls: []string{"http://127.0.0.1:8545"},
+			},
+		},
+	})
+	to := "0xa0Ee7A142d267C1f36714E4a8F75612F20a79720"
+	amount := big.NewInt(1)
+
+	var ec *ETHClient = ethClient.(*ETHClient)
+	data := ec.buildErc20Data(common.HexToAddress(to), amount)
+	t.Logf("buildErc20Data data: %v", hex.EncodeToString(data))
+	funcStr := "transfer(address,uint256)"
+	funcName := "transfer"
+
+	transferFnSignature := []byte(funcStr)
+	hash := crypto.Keccak256Hash(transferFnSignature)
+	methodId := hash[:4]
+
+	t.Logf("methodId %s", hex.EncodeToString(methodId))
+
+	transferMethodID := ec.ierc20ABI.Methods[funcName].ID
+	t.Logf("transferMethodID: %v", hex.EncodeToString(transferMethodID))
+
+	assert.Equal(t, transferMethodID, methodId)
+	assert.Equal(t, ec.ierc20ABI.Methods[funcName].Name, funcName)
+
+	data2, err := ec.ierc20ABI.Pack(funcName, common.HexToAddress(to), amount)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("Pack ret data: %v", hex.EncodeToString(data2))
+
+	assert.Equal(t, data, data2)
+
 }

@@ -2,6 +2,7 @@ package logic
 
 import (
 	"context"
+	"errors"
 	"math/rand"
 	"sync"
 	"time"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/logc"
+	"gorm.io/gorm"
 )
 
 type ITokenLogic interface {
@@ -89,9 +91,9 @@ func (l *TokenLogic) AddToken(ctx context.Context, req *walletsvr.AddTokenReq) e
 		logc.Errorf(ctx, "NewFromString err: %v", err)
 		return errs.NewParamErr("collectThreshold format error")
 	}
-	tokenTab, err := l.GetTokenByAddress(ctx, tokenAddress)
+	tokenTab, err := l.queryToken(ctx, tokenAddress)
 	if err != nil {
-		logc.Errorf(ctx, "GetTokenByAddress err: %v", err)
+		logc.Errorf(ctx, "queryToken err: %v", err)
 		return err
 	}
 	if tokenTab != nil {
@@ -138,14 +140,29 @@ func (l *TokenLogic) GetTokenByAddress(ctx context.Context, tokenAddress string)
 	if tokenTab, found := l.svcCtx.LocalCache.Get(cacheKey); found {
 		return tokenTab.(*model.TokenTab), nil
 	}
-
-	tokenTab, err := query.TokenTab.WithContext(ctx).Where(query.TokenTab.TokenAddress.Eq(tokenAddress)).First()
+	tokenTab, err := l.queryToken(ctx, tokenAddress)
 	if err != nil {
-		logc.Errorf(ctx, "First err: %v", err)
+		logc.Errorf(ctx, "queryToken err: %v", err)
 		return nil, err
+	}
+	if tokenTab == nil {
+		return nil, errs.NewParamErr("invalid token address " + tokenAddress)
 	}
 	// 缓存token记录
 	l.svcCtx.LocalCache.Set(cacheKey, tokenTab, time.Minute)
 
+	return tokenTab, nil
+}
+
+// queryToken 查询token记录
+func (l *TokenLogic) queryToken(ctx context.Context, tokenAddress string) (*model.TokenTab, error) {
+	tokenTab, err := query.TokenTab.WithContext(ctx).Where(query.TokenTab.TokenAddress.Eq(tokenAddress)).First()
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		logc.Errorf(ctx, "First err: %v", err)
+		return nil, err
+	}
 	return tokenTab, nil
 }

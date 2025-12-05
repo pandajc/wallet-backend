@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ecdsa"
 	"encoding/hex"
+	"fmt"
 	"math/big"
 	"strings"
 	"wallet-backend/internal/utils"
@@ -12,6 +13,7 @@ import (
 	"wallet-backend/service/wallet-svr/internal/svc"
 	"wallet-backend/service/wallet-svr/internal/types"
 
+	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/crypto"
@@ -23,8 +25,9 @@ import (
 )
 
 type ETHClient struct {
-	client *ethclient.Client
-	svcCtx *svc.ServiceContext
+	client    *ethclient.Client
+	svcCtx    *svc.ServiceContext
+	ierc20ABI abi.ABI
 }
 
 func newETHClient(ctx context.Context, svcCtx *svc.ServiceContext) IChainRpcClient {
@@ -34,7 +37,13 @@ func newETHClient(ctx context.Context, svcCtx *svc.ServiceContext) IChainRpcClie
 		logc.Errorf(ctx, "ethclient.Dial err: %v", err)
 		panic(err)
 	}
-	return &ETHClient{client: client, svcCtx: svcCtx}
+	ierc20ABI, err := abi.JSON(strings.NewReader(token.TokenABI))
+	if err != nil {
+		logc.Errorf(ctx, "abi.JSON err: %v", err)
+		panic(err)
+
+	}
+	return &ETHClient{client: client, svcCtx: svcCtx, ierc20ABI: ierc20ABI}
 
 }
 
@@ -102,7 +111,7 @@ func (e *ETHClient) GetTransactionsByBlockNum(ctx context.Context, blockNum *big
 		amount := tx.Value()
 		var tokenAddr string
 
-		isERC20, toAccountAddr, amountVal, err := e.checkAndParseERC20InputData(hexutil.Encode(tx.Data()))
+		isERC20, toAccountAddr, amountVal, err := e.checkAndParseERC20InputData2(hexutil.Encode(tx.Data()))
 		if err != nil {
 			logc.Errorf(ctx, "checkAndParseERC20InputData err: %v, tx hash: %v", err, tx.Hash().Hex())
 			continue
@@ -144,12 +153,50 @@ func (e *ETHClient) checkAndParseERC20InputData(inputData string) (bool, string,
 	return true, toAddr, amount, nil
 }
 
+func (e *ETHClient) checkAndParseERC20InputData2(inputData string) (bool, string, *big.Int, error) {
+	// 10 + 64 + 64
+	if len(inputData) < 138 {
+		return false, "", nil, nil
+	}
+	transferMethod, ok := e.ierc20ABI.Methods["transfer"]
+	if !ok {
+		return false, "", nil, fmt.Errorf("transfer method not found")
+	}
+	// 10
+	selectorLen := len(transferMethod.ID)
+	selector := inputData[:selectorLen]
+	if selector != string(transferMethod.ID) {
+		return false, "", nil, nil
+	}
+	paramsHex := inputData[selectorLen:]
+	params, err := transferMethod.Inputs.Unpack(common.Hex2Bytes(paramsHex))
+	if err != nil {
+		return false, "", nil, fmt.Errorf("unpack transfer err: %v", err)
+	}
+	toAddr, ok := params[0].(common.Address)
+	if !ok {
+		return false, "", nil, fmt.Errorf("invalid to address type %v", params[0])
+	}
+	amount, ok := params[1].(*big.Int)
+	if !ok {
+		return false, "", nil, fmt.Errorf("invalid amount type %v", params[1])
+	}
+
+	return true, toAddr.Hex(), amount, nil
+}
+
 // GetTransactionReceipt implements IChainRpcClient.
 func (e *ETHClient) GetTransactionReceipt(ctx context.Context, txHash string) (*types.TransactionConfirmed, error) {
 	receipt, err := e.client.TransactionReceipt(ctx, common.HexToHash(txHash))
 	if err != nil {
 		return nil, err
 	}
+	jsb, err := receipt.MarshalJSON()
+	if err != nil {
+		return nil, err
+	}
+	logc.Infof(ctx, "TransactionReceipt: %v", string(jsb))
+
 	return &types.TransactionConfirmed{
 		BlockNumber:       receipt.BlockNumber,
 		BlockHash:         receipt.BlockHash.Hex(),
@@ -213,15 +260,24 @@ func (e *ETHClient) BuildRawTx(ctx context.Context, txParam types.TransactionDTO
 	}
 	to := common.HexToAddress(txParam.ToAddress)
 	var dataBytes []byte
+	var value *big.Int
+
 	if !utils.IsNativeToken(txParam.TokenAddress) {
 		to = common.HexToAddress(txParam.TokenAddress)
-		dataBytes = e.buildErc20Data(to, txParam.Amount)
+		dataBytes, err = e.buildErc20Data2(to, txParam.Amount)
+		if err != nil {
+			logc.Errorf(ctx, "buildErc20Data2 err %v", err)
+			return "", err
+		}
+		value = big.NewInt(0)
+	} else {
+		value = txParam.Amount
 	}
 	dTx := &ethtypes.DynamicFeeTx{
 		ChainID:   chainID,
 		Nonce:     txParam.Nonce,
 		To:        &to,
-		Value:     txParam.Amount,
+		Value:     value,
 		GasTipCap: txParam.MaxPriorityFeePerGas,
 		GasFeeCap: txParam.MaxFeePerGas,
 		Data:      dataBytes,
@@ -288,6 +344,13 @@ func (e *ETHClient) buildErc20Data(toAddress common.Address, amount *big.Int) []
 	data = append(data, dataAmount...)
 
 	return data
+}
+func (e *ETHClient) buildErc20Data2(toAddress common.Address, amount *big.Int) ([]byte, error) {
+	data, err := e.ierc20ABI.Pack("transfer", toAddress, amount)
+	if err != nil {
+		return nil, err
+	}
+	return data, nil
 }
 
 func (e *ETHClient) SendTransaction(ctx context.Context, rawTxWithSigHex string) (string, error) {

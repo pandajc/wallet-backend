@@ -270,15 +270,26 @@ func (d *ChainScannerLogic) updateTx(ctx context.Context, params *UpdateTxParams
 			if addressTab == nil {
 				return fmt.Errorf("address tab not found, address id: %v", txRaw.AddressID)
 			}
-			logc.Infof(ctx, "Withdraw transaction, withdraw user address %v, wallet address: %v, to address: %v, amount:%v, tx hash: %v",
-				addressTab.Address, tx.From, tx.To, tx.Amount, tx.Hash)
-
-			err = d.balanceLogic.DecreaseLockBalance(ctx, addressTab.Address, tx.TokenAddress,
-				decimal.NewFromBigInt(tx.Amount, 0), txDB)
-			if err != nil {
-				logc.Errorf(ctx, "DecreaseLockBalance err: %v, tx hash: %v", err, tx.Hash)
-				return err
+			logc.Infof(ctx, "Withdraw transaction, withdraw user address %v, wallet address: %v, to address: %v, amount:%v, tx hash: %v, status: %v",
+				addressTab.Address, tx.From, tx.To, tx.Amount, tx.Hash, tx.Status)
+			if tx.Status == 1 {
+				// 成功，把这笔交易锁定的余额去掉
+				err = d.balanceLogic.DecreaseLockBalance(ctx, addressTab.Address, tx.TokenAddress,
+					decimal.NewFromBigInt(tx.Amount, 0), txDB)
+				if err != nil {
+					logc.Errorf(ctx, "DecreaseLockBalance err: %v, tx hash: %v", err, tx.Hash)
+					return err
+				}
+			} else {
+				// 失败，回滚锁定的余额
+				err = d.balanceLogic.RollbackLockBalance(ctx, addressTab.Address, tx.TokenAddress,
+					decimal.NewFromBigInt(tx.Amount, 0), txDB)
+				if err != nil {
+					logc.Errorf(ctx, "RollbackLockBalance err: %v, tx hash: %v", err, tx.Hash)
+					return err
+				}
 			}
+
 		case constants.TxTypeCollection:
 			// 处理归集交易
 		}
