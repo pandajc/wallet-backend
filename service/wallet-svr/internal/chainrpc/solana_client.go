@@ -2,40 +2,40 @@ package chainrpc
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"math/big"
 
 	"wallet-backend/service/wallet-svr/internal/types"
 
+	ag_binary "github.com/gagliardetto/binary"
+	bin "github.com/gagliardetto/binary"
+	token_metadata "github.com/gagliardetto/metaplex-go/clients/token-metadata"
 	"github.com/gagliardetto/solana-go"
 	"github.com/gagliardetto/solana-go/programs/system"
+
+	soltoken "github.com/gagliardetto/solana-go/programs/token"
+
 	"github.com/gagliardetto/solana-go/rpc"
-	"github.com/mr-tron/base58"
 	"github.com/zeromicro/go-zero/core/logc"
 )
 
-// SolanaClient represents a Solana RPC client that implements IChainRpcClient interface
 type SolanaClient struct {
 	client *rpc.Client
 }
 
-// NewSolanaClient creates a new Solana RPC client
 func newSolanaClient(ctx context.Context, rpcUrl string) IChainRpcClient {
 	client := rpc.New(rpcUrl)
 	return &SolanaClient{client: client}
 }
 
-// GetGasLimit implements IChainRpcClient.
 func (s *SolanaClient) GetGasLimit(ctx context.Context, token string) (uint64, error) {
 	// Solana 不支持获取交易的Gas Limit，返回0
 	return 0, nil
 }
 
-// GetBlockNum implements IChainRpcClient.
 func (s *SolanaClient) GetBlockNum(ctx context.Context) (int64, error) {
-	// 获取最新的区块信息
 	slot, err := s.client.GetSlot(ctx, rpc.CommitmentFinalized)
 	if err != nil {
 		logc.Errorf(ctx, "GetBlockNum GetSlot failed, err: %v", err)
@@ -44,10 +44,40 @@ func (s *SolanaClient) GetBlockNum(ctx context.Context) (int64, error) {
 	return int64(slot), nil
 }
 
-// GetTransactionsByBlockNum implements IChainRpcClient.
-func (s *SolanaClient) GetTransactionsByBlockNum(ctx context.Context, blockNum *big.Int) ([]*types.Transaction, *types.Block, error) {
+func (s *SolanaClient) parseAccountMetas(ctx context.Context, msg *solana.Message, inst *solana.CompiledInstruction) (
+	[]*solana.AccountMeta, error) {
+	accountMetas := make([]*solana.AccountMeta, len(inst.Accounts))
+	for i, accountKeysIndex := range inst.Accounts {
+		accountKey := msg.AccountKeys[accountKeysIndex]
+		isWritable, err := msg.IsWritable(accountKey)
+		if err != nil {
+			logc.Errorf(ctx, "IsWritable failed, err: %v", err)
+			return nil, err
+		}
+		accountMetas[i] = &solana.AccountMeta{
+			PublicKey:  accountKey,
+			IsSigner:   msg.IsSigner(accountKey),
+			IsWritable: isWritable,
+		}
+	}
+	return accountMetas, nil
+}
+func (s *SolanaClient) decodeInst(ctx context.Context, msg *solana.Message, inst *solana.CompiledInstruction) (
+	*system.Instruction, error) {
+	accountMetas, err := s.parseAccountMetas(ctx, msg, inst)
+	if err != nil {
+		logc.Errorf(ctx, "parseAccountMetas failed, err: %v", err)
+		return nil, err
+	}
+	decodedInst, err := system.DecodeInstruction(accountMetas, inst.Data)
+	if err != nil {
+		logc.Errorf(ctx, "DecodeInstruction failed, err: %v", err)
+		return nil, err
+	}
+	return decodedInst, nil
+}
 
-	// 使用区块号获取区块信息
+func (s *SolanaClient) GetTransactionsByBlockNum(ctx context.Context, blockNum *big.Int) ([]*types.Transaction, *types.Block, error) {
 	block, err := s.client.GetBlock(ctx, uint64(blockNum.Int64()))
 	if err != nil {
 		logc.Errorf(ctx, "GetTransactionsByBlockNum GetBlock failed, err: %v", err)
@@ -59,11 +89,8 @@ func (s *SolanaClient) GetTransactionsByBlockNum(ctx context.Context, blockNum *
 		ParentHash:  block.PreviousBlockhash.String(),
 		Timestamp:   block.BlockTime.Time().Unix(),
 	}
-
 	var transactions []*types.Transaction
-	// 遍历区块中的交易
 	for _, tx := range block.Transactions {
-		// 跳过没有签名的交易
 		tx, err := tx.GetTransaction()
 		if err != nil {
 			logc.Errorf(ctx, "GetTransaction err: %v", err)
@@ -72,165 +99,179 @@ func (s *SolanaClient) GetTransactionsByBlockNum(ctx context.Context, blockNum *
 		if len(tx.Signatures) == 0 {
 			continue
 		}
-
-		// 解析交易中的账户信息
-		var from, to string
-		var amount *big.Int = big.NewInt(0)
-		isToken := false
-
-		// 遍历交易指令，查找转账指令
-		for _, inst := range tx.Message.Instructions {
-			programID := tx.Message.AccountKeys[inst.ProgramIDIndex]
-
-			// 检查是否为系统程序的转账指令
+		logc.Infof(ctx, "transaction: %v", tx)
+		msg := tx.Message
+		for _, inst := range msg.Instructions {
+			programID := msg.AccountKeys[inst.ProgramIDIndex]
+			if programID != solana.SystemProgramID && programID != solana.TokenProgramID && programID != solana.Token2022ProgramID {
+				continue
+			}
+			logc.Infof(ctx, "inst: %v", inst)
+			var (
+				from    string
+				to      string
+				amount  *big.Int = big.NewInt(0)
+				isToken          = false
+			)
+			decodedInst, err := s.decodeInst(ctx, &msg, &inst)
+			if err != nil {
+				logc.Errorf(ctx, "decodeInst failed, err: %v", err)
+				continue
+			}
+			instImpl := decodedInst.Impl
 			if programID == solana.SystemProgramID {
-				// 解析转账指令数据
-				if len(inst.Data) >= 9 {
-					// 提取转账金额 (最后8字节)
-					amountBytes := inst.Data[len(inst.Data)-8:]
-					amount = new(big.Int).SetUint64(binary.LittleEndian.Uint64(amountBytes))
-
-					// 提取发送方和接收方账户索引
-					if len(inst.Accounts) >= 2 {
-						fromIndex := inst.Accounts[0]
-						toIndex := inst.Accounts[1]
-
-						// 确保索引在有效范围内
-						if int(fromIndex) < len(tx.Message.AccountKeys) && int(toIndex) < len(tx.Message.AccountKeys) {
-							from = tx.Message.AccountKeys[fromIndex].String()
-							to = tx.Message.AccountKeys[toIndex].String()
-						}
-					}
+				if decodedInst.TypeID != ag_binary.TypeIDFromUint32(system.Instruction_Transfer, binary.LittleEndian) {
+					logc.Errorf(ctx, "TypeID %v, expect Instruction_Transfer %v", decodedInst.TypeID.Uint32(), system.Instruction_Transfer)
+					continue
 				}
-			} else if programID == solana.TokenProgramID {
-				// 处理SPLtoken转账
+				transferInst, ok := instImpl.(*system.Transfer)
+				if !ok {
+					logc.Errorf(ctx, "decodedInst is not *system.Transfer")
+					continue
+				}
+				amount = new(big.Int).SetUint64(*transferInst.Lamports)
+				accounts := transferInst.GetAccounts()
+				from, to, err = s.parseFromAndToFromAccountMetas(accounts)
+				if err != nil {
+					logc.Errorf(ctx, "parseFromAndToFromAccountMetas failed, err: %v", err)
+					continue
+				}
+			} else if programID == solana.TokenProgramID || programID == solana.Token2022ProgramID {
 				isToken = true
-				// 解析SPLtoken转账指令数据
-				if len(inst.Data) >= 1 {
-					// SPLtoken转账指令的第一个字节是instruction index
-					instructionIndex := inst.Data[0]
-
-					// 0x3 是Transfer指令的索引
-					if instructionIndex == 0x3 && len(inst.Data) >= 9 {
-						// 提取转账金额 (第2-9字节)
-						amountBytes := inst.Data[1:9]
-						amount = new(big.Int).SetUint64(binary.LittleEndian.Uint64(amountBytes))
-
-						// 提取发送方和接收方账户索引
-						if len(inst.Accounts) >= 2 {
-							fromIndex := inst.Accounts[0]
-							toIndex := inst.Accounts[1]
-
-							// 确保索引在有效范围内
-							if int(fromIndex) < len(tx.Message.AccountKeys) && int(toIndex) < len(tx.Message.AccountKeys) {
-								from = tx.Message.AccountKeys[fromIndex].String()
-								to = tx.Message.AccountKeys[toIndex].String()
-							}
-						}
+				if decodedInst.TypeID == ag_binary.TypeIDFromUint32(uint32(soltoken.Instruction_Transfer), binary.LittleEndian) {
+					tokenTransferInst, ok := instImpl.(*soltoken.Transfer)
+					if !ok {
+						logc.Errorf(ctx, "decodedInst is not *soltoken.Transfer")
+						continue
 					}
+					amount = new(big.Int).SetUint64(*tokenTransferInst.Amount)
+					from, to, err = s.parseFromAndToFromAccountMetas(tokenTransferInst.GetAccounts())
+					if err != nil {
+						logc.Errorf(ctx, "parseFromAndToFromAccountMetas failed, err: %v", err)
+						continue
+					}
+				} else if decodedInst.TypeID == ag_binary.TypeIDFromUint32(uint32(soltoken.Instruction_TransferChecked), binary.LittleEndian) {
+					tokenTransferCheckedInst, ok := instImpl.(*soltoken.TransferChecked)
+					if !ok {
+						logc.Errorf(ctx, "decodedInst is not *soltoken.TransferChecked")
+						continue
+					}
+					amount = new(big.Int).SetUint64(*tokenTransferCheckedInst.Amount)
+					from, to, err = s.parseFromAndToFromAccountMetas(tokenTransferCheckedInst.GetAccounts())
+					if err != nil {
+						logc.Errorf(ctx, "parseFromAndToFromAccountMetas failed, err: %v", err)
+						continue
+					}
+				} else {
+					logc.Errorf(ctx, "typeID %v not match Instruction_Transfer %v and Instruction_TransferChecked %v",
+						decodedInst.TypeID.Uint32(), soltoken.Instruction_Transfer, soltoken.Instruction_TransferChecked)
+					continue
+
 				}
 			}
+			transaction := &types.Transaction{
+				BlockNumber: blockNum,
+				BlockHash:   block.Blockhash.String(),
+				Hash:        tx.Signatures[0].String(),
+				From:        from,
+				To:          to,
+				Amount:      amount,
+				// solana spl token instruction 此时不知道mint account的地址
+				TokenAddress: "",
+				IsToken:      isToken,
+			}
+			transactions = append(transactions, transaction)
 		}
-
-		// 如果没有找到有效的转账信息，则跳过此交易
-		if from == "" || to == "" {
-			continue
-		}
-
-		// 将Solana交易转换为统一的Transaction类型
-		transaction := &types.Transaction{
-			BlockNumber:  blockNum,
-			BlockHash:    block.Blockhash.String(),
-			Hash:         tx.Signatures[0].String(),
-			From:         from,
-			To:           to,
-			Amount:       amount,
-			TokenAddress: "",
-			IsToken:      isToken,
-		}
-		transactions = append(transactions, transaction)
 	}
-
 	return transactions, retBlock, nil
-
 }
 
-// GetBalance implements IChainRpcClient.
+func (*SolanaClient) parseFromAndToFromAccountMetas(accounts []*solana.AccountMeta) (from, to string, err error) {
+	if len(accounts) < 2 {
+		return "", "", fmt.Errorf("transferInst accounts len < 2")
+	}
+	from = accounts[0].PublicKey.String()
+	to = accounts[1].PublicKey.String()
+	return from, to, nil
+}
+
 func (s *SolanaClient) GetBalance(ctx context.Context, address, tokenAddress string) (*big.Int, error) {
-	// 解析地址
 	publicKey, err := solana.PublicKeyFromBase58(address)
 	if err != nil {
 		logc.Errorf(ctx, "GetBalance PublicKeyFromBase58 failed, err: %v", err)
 		return nil, err
 	}
-
-	// 获取账户余额
 	balance, err := s.client.GetBalance(ctx, publicKey, rpc.CommitmentFinalized)
 	if err != nil {
 		logc.Errorf(ctx, "GetBalance GetBalance failed, err: %v", err)
 		return nil, err
 	}
 
-	// 1 SOL = 10^9 lamports
 	return new(big.Int).SetUint64(balance.Value), nil
 }
 
-// GetFeeInfo implements IChainRpcClient.
 func (s *SolanaClient) GetFeeInfo(ctx context.Context) (*types.FeeInfo, error) {
 	// Solana不使用gas price概念
 	return nil, nil
 }
 
-// BuildRawTx implements IChainRpcClient.
 func (s *SolanaClient) BuildRawTx(ctx context.Context, txParam types.TransactionDTO) (string, error) {
-	// 获取最新的区块哈希
 	recentBlockHash, err := s.client.GetLatestBlockhash(ctx, rpc.CommitmentFinalized)
 	if err != nil {
+		logc.Errorf(ctx, "BuildRawTx GetLatestBlockhash failed, err: %v", err)
 		return "", err
 	}
-
-	// 解析发送方和接收方地址
 	fromKey, err := solana.PublicKeyFromBase58(txParam.FromAddress)
 	if err != nil {
+		logc.Errorf(ctx, "BuildRawTx PublicKeyFromBase58 failed, fromAddress: %v, err: %v", txParam.FromAddress, err)
 		return "", err
 	}
-
 	toKey, err := solana.PublicKeyFromBase58(txParam.ToAddress)
 	if err != nil {
+		logc.Errorf(ctx, "BuildRawTx PublicKeyFromBase58 failed, toAddress: %v, err: %v", txParam.ToAddress, err)
 		return "", err
 	}
+	var instruction solana.Instruction
+	var payer solana.PublicKey
 
-	// 创建转账指令
-	instruction := system.NewTransferInstruction(
-		uint64(txParam.Amount.Int64()),
-		fromKey,
-		toKey,
-	).Build()
+	if len(txParam.TokenAddress) > 0 {
+		// spl token transfer
+		ownerKey, err := solana.PublicKeyFromBase58(txParam.OwnerAddress)
+		if err != nil {
+			logc.Errorf(ctx, "BuildRawTx PublicKeyFromBase58 failed, ownerAddress: %v, err: %v", txParam.OwnerAddress, err)
+			return "", err
+		}
+		payer = ownerKey
+		instruction = soltoken.NewTransferInstruction(txParam.Amount.Uint64(), fromKey, toKey, ownerKey, nil).Build()
+	} else {
+		// native token transfer
+		payer = fromKey
+		instruction = system.NewTransferInstruction(
+			uint64(txParam.Amount.Int64()),
+			fromKey,
+			toKey,
+		).Build()
+	}
 
-	// 构建交易
 	tx, err := solana.NewTransaction(
 		[]solana.Instruction{instruction},
 		recentBlockHash.Value.Blockhash,
-		solana.TransactionPayer(fromKey),
-		// 注意：这里没有签名者，因为我们只是构建原始交易
-		// 实际签名将在BuildSignedRawTx中完成
+		solana.TransactionPayer(payer),
 	)
 	if err != nil {
 		logc.Errorf(ctx, "BuildRawTx NewTransaction failed, err: %v", err)
 		return "", err
 	}
-	// 将交易序列化为十六进制字符串
-	txBytes, err := tx.MarshalBinary()
+	txStr, err := tx.ToBase64()
 	if err != nil {
-		logc.Errorf(ctx, "BuildRawTx MarshalBinary failed, err: %v", err)
+		logc.Errorf(ctx, "BuildRawTx ToBase64 failed, err: %v", err)
 		return "", err
 	}
-	return base64.StdEncoding.EncodeToString(txBytes), nil
+	return txStr, nil
 }
 
-// BuildSignedRawTx implements IChainRpcClient.
-func (s *SolanaClient) BuildSignedRawTx(ctx context.Context, rawTxEncoded string, sigEncoded string) (txWithSig string, txHash string, err error) {
-
+func (s *SolanaClient) BuildSignedRawTx(ctx context.Context, rawTxEncoded string, sigEncoded string) (
+	txWithSig string, txHash string, err error) {
 	tx, err := solana.TransactionFromBase64(rawTxEncoded)
 	if err != nil {
 		logc.Errorf(ctx, "BuildSignedRawTx TransactionFromBase64 failed, err: %v", err)
@@ -241,28 +282,21 @@ func (s *SolanaClient) BuildSignedRawTx(ctx context.Context, rawTxEncoded string
 		logc.Errorf(ctx, "BuildSignedRawTx SignatureFromBase58 failed, err: %v", err)
 		return "", "", err
 	}
-	// 将签名添加到交易中
 	tx.Signatures = []solana.Signature{signature}
-	// 重新序列化已签名的交易
-	signedTxBytes, err := tx.MarshalBinary()
+	txWithSig, err = tx.ToBase64()
 	if err != nil {
-		logc.Errorf(ctx, "BuildSignedRawTx MarshalBinary failed, err: %v", err)
+		logc.Errorf(ctx, "BuildSignedRawTx ToBase64 failed, err: %v", err)
 		return "", "", err
 	}
-	txWithSigB64 := base64.StdEncoding.EncodeToString(signedTxBytes)
-	base58Hash := base58.Encode(signature[:])
-	return txWithSigB64, base58Hash, nil
+	return txWithSig, signature.String(), nil
 }
 
-// SendTransaction implements IChainRpcClient.
 func (s *SolanaClient) SendTransaction(ctx context.Context, rawTxWithSigEncoded string) (string, error) {
-	// 解码已签名的交易
 	tx, err := solana.TransactionFromBase64(rawTxWithSigEncoded)
 	if err != nil {
 		logc.Errorf(ctx, "SendTransaction TransactionFromBase64 failed, err: %v", err)
 		return "", err
 	}
-	// 发送交易
 	sig, err := s.client.SendTransaction(ctx, tx)
 	if err != nil {
 		logc.Errorf(ctx, "SendTransaction SendTransaction failed, err: %v", err)
@@ -271,174 +305,122 @@ func (s *SolanaClient) SendTransaction(ctx context.Context, rawTxWithSigEncoded 
 	return sig.String(), nil
 }
 
-// GetTransactionReceipt implements IChainRpcClient.
-func (s *SolanaClient) GetTransactionReceipt(ctx context.Context, hash string) (*types.TransactionConfirmed, error) {
-	// 在Solana中，交易确认信息可以通过GetSignatureStatuses获取
-	// 解析交易签名
-	signature, err := solana.SignatureFromBase58(hash)
+func (s *SolanaClient) GetTransactionReceipt(ctx context.Context, sig string) (*types.TransactionConfirmed, error) {
+	signature, err := solana.SignatureFromBase58(sig)
 	if err != nil {
-		return nil, fmt.Errorf("failed to parse signature: %w", err)
+		return nil, fmt.Errorf("failed to parse signature %v: %v", sig, err)
 	}
-
-	// 获取交易状态
 	statuses, err := s.client.GetSignatureStatuses(ctx, false, signature)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get signature statuses: %w", err)
-
+		return nil, fmt.Errorf("failed to get signature %v statuses: %v", sig, err)
 	}
 
-	// 检查返回结果是否有效
-	if statuses == nil || statuses.Value == nil {
-		return nil, fmt.Errorf("invalid signature status response")
+	if statuses == nil || len(statuses.Value) == 0 {
+		return nil, fmt.Errorf("signature %v statuses is nil", sig)
 	}
-	var txStatus uint
-	// 更新交易状态
-	if len(statuses.Value) > 0 && statuses.Value[0] != nil {
-		status := statuses.Value[0]
-		if status.ConfirmationStatus != "" {
-			// 根据确认状态设置交易状态
-			switch status.ConfirmationStatus {
-			// todo ? 确认状态是否包含已确认和已最终确定
-			case rpc.ConfirmationStatusConfirmed, rpc.ConfirmationStatusFinalized:
-				// 交易已确认或已最终确定
-				txStatus = 1
-			default:
-				// 交易未确认
-				txStatus = 0
-			}
-		} else if status.Err == nil {
-			// 兼容旧版本，如果没有确认状态但没有错误，则认为交易成功
-			txStatus = 1
-		} else {
-			// 交易失败
-			txStatus = 0
-			// 记录具体的错误信息用于调试
-			fmt.Printf("Transaction failed: %v\n", status.Err)
-		}
+	var retStatus uint
+	status := statuses.Value[0]
+	if status.Err != nil {
+		logc.Infof(ctx, "signature %v statuses err: %v", sig, status.Err)
+		retStatus = 0
 	} else {
-		// 交易状态未知
-		return nil, fmt.Errorf("transaction status not found")
+		switch status.ConfirmationStatus {
+		case rpc.ConfirmationStatusConfirmed, rpc.ConfirmationStatusFinalized:
+			retStatus = 1
+		default:
+			retStatus = 0
+		}
 	}
-
 	return &types.TransactionConfirmed{
-		Status: txStatus,
+		Status: retStatus,
 	}, nil
 }
 
-// EncodePublicKeyToAddress implements IChainRpcClient.
 func (s *SolanaClient) EncodePublicKeyToAddress(ctx context.Context, publicKey string) (string, error) {
-	return base58.Encode([]byte(publicKey)), nil
+	// 已经是base58编码，直接返回
+	return publicKey, nil
 }
 
-// GetTokenName implements IChainRpcClient.
-func (s *SolanaClient) GetTokenName(ctx context.Context, tokenAddress string) (string, error) {
-	// if tokenAddress == "" {
-	// 	return "SOL", nil
-	// }
+func (s *SolanaClient) GetTokenInfo(ctx context.Context, tokenAddress string) (*types.TokenInfo, error) {
+	mintAccountKey, err := solana.PublicKeyFromBase58(tokenAddress)
+	if err != nil {
+		logc.Errorf(ctx, "GetTokenInfo PublicKeyFromBase58 failed, err: %v", err)
+		return nil, err
+	}
+	resp, err := s.client.GetAccountInfoWithOpts(
+		ctx,
+		mintAccountKey,
+		&rpc.GetAccountInfoOpts{
+			Encoding:   solana.EncodingBase64Zstd,
+			Commitment: rpc.CommitmentFinalized,
+		},
+	)
+	if err != nil {
+		if errors.Is(err, rpc.ErrNotFound) {
+			return nil, nil
+		}
+		logc.Errorf(ctx, "GetTokenInfo GetAccountInfoWithOpts failed, err: %v", err)
+		return nil, err
+	}
 
-	// // 解析token元数据账户地址
-	// mintKey, err := solana.PublicKeyFromBase58(tokenAddress)
-	// if err != nil {
-	// 	logc.Errorf(ctx, "GetTokenName PublicKeyFromBase58 failed, err: %v", err)
-	// 	return "", err
-	// }
-
-	// // 查询token元数据账户
-	// metadataAccount, err := solana.FindTokenMetadataAddress(mintKey)
-	// if err != nil {
-	// 	logc.Errorf(ctx, "FindTokenMetadataAddress failed, err: %v", err)
-	// 	return "", err
-	// }
-
-	// // 获取账户数据
-	// accountInfo, err := s.client.GetAccountInfo(ctx, metadataAccount)
-	// if err != nil {
-	// 	logc.Errorf(ctx, "GetAccountInfo failed, err: %v", err)
-	// 	return "", err
-	// }
-
-	// // 解析元数据中的token名称（偏移量=44，长度=32）
-	// if len(accountInfo.Value.Data.GetBinary()) >= 76 {
-	// 	nameBytes := accountInfo.Value.Data.GetBinary()[44:76]
-	// 	return string(bytes.TrimRight(nameBytes, "\x00")), nil
-	// }
-	// return "", fmt.Errorf("invalid metadata format")
-	return "UNKNOWN", nil
+	var mint soltoken.Mint
+	err = bin.NewBorshDecoder(resp.GetBinary()).Decode(&mint)
+	if err != nil {
+		logc.Errorf(ctx, "GetTokenInfo NewBorshDecoder Decode failed, err: %v", err)
+		return nil, err
+	}
+	tokenInfo := &types.TokenInfo{
+		Decimals: mint.Decimals,
+	}
+	metadata, err := s.GetTokenMintMetadata(ctx, mintAccountKey)
+	if err != nil {
+		logc.Errorf(ctx, "GetTokenInfo call GetTokenMintMetadata failed, err: %v", err)
+		return nil, err
+	}
+	if metadata != nil {
+		tokenInfo.Name = metadata.Data.Name
+		tokenInfo.Symbol = metadata.Data.Symbol
+	}
+	return tokenInfo, nil
 }
 
-// GetTokenSymbol implements IChainRpcClient.
-func (s *SolanaClient) GetTokenSymbol(ctx context.Context, tokenAddress string) (string, error) {
-	// if tokenAddress == "" {
-	// 	return "SOL", nil
-	// }
+func (s *SolanaClient) GetTokenMintMetadata(ctx context.Context, mintAccout solana.PublicKey) (*token_metadata.Metadata, error) {
+	metadataAccount, err := s.GetMetadataPDA(mintAccout)
+	if err != nil {
+		logc.Errorf(ctx, "GetTokenMintMetadata call GetMetadataPDA failed, err: %v", err)
+		return nil, err
+	}
+	res, err := s.client.GetAccountInfoWithOpts(ctx, metadataAccount, &rpc.GetAccountInfoOpts{Commitment: rpc.CommitmentFinalized})
+	if err != nil {
+		if errors.Is(err, rpc.ErrNotFound) {
+			return nil, nil
+		}
+		logc.Errorf(ctx, "GetTokenMintMetadata call GetAccountInfoWithOpts err:%v", err)
+		return nil, err
+	}
 
-	// // 解析token元数据账户地址
-	// mintKey, err := solana.PublicKeyFromBase58(tokenAddress)
-	// if err != nil {
-	// 	logc.Errorf(ctx, "GetTokenSymbol PublicKeyFromBase58 failed, err: %v", err)
-	// 	return "", err
-	// }
+	var data token_metadata.Metadata
+	err = ag_binary.NewBorshDecoder(res.Value.Data.GetBinary()).Decode(&data)
+	if err != nil {
+		logc.Errorf(ctx, "GetTokenMintMetadata call NewBorshDecoder Decode failed, err: %v", err)
+		return nil, err
+	}
+	return &data, nil
 
-	// // 查询token元数据账户
-	// metadataAccount, err := solana.FindTokenMetadataAddress(mintKey)
-	// if err != nil {
-	// 	logc.Errorf(ctx, "FindTokenMetadataAddress failed, err: %v", err)
-	// 	return "", err
-	// }
-
-	// // 获取账户数据
-	// accountInfo, err := s.client.GetAccountInfo(ctx, metadataAccount)
-	// if err != nil {
-	// 	logc.Errorf(ctx, "GetAccountInfo failed, err: %v", err)
-	// 	return "", err
-	// }
-
-	// // 解析元数据中的token符号（偏移量=12，长度=8）
-	// if len(accountInfo.Value.Data.GetBinary()) >= 20 {
-	// 	symbolBytes := accountInfo.Value.Data.GetBinary()[12:20]
-	// 	return string(bytes.TrimRight(symbolBytes, "\x00")), nil
-	// }
-	// return "", fmt.Errorf("invalid metadata format")
-	return "UNKNOWN", nil
 }
 
-// GetTokenDecimals implements IChainRpcClient.
-func (s *SolanaClient) GetTokenDecimals(ctx context.Context, tokenAddress string) (uint8, error) {
-	// if tokenAddress == "" {
-	// 	// 原生SOLtoken，精度固定为9
-	// 	return 9, nil
-	// }
-
-	// // 解析token元数据账户地址
-	// mintKey, err := solana.PublicKeyFromBase58(tokenAddress)
-	// if err != nil {
-	// 	logc.Errorf(ctx, "GetTokenDecimals PublicKeyFromBase58 failed, err: %v", err)
-	// 	return 0, err
-	// }
-
-	// // 查询token元数据账户
-	// metadataAccount, err := solana.FindTokenMetadataAddress(mintKey)
-	// if err != nil {
-	// 	logc.Errorf(ctx, "FindTokenMetadataAddress failed, err: %v", err)
-	// 	return 0, err
-	// }
-
-	// // 获取账户数据
-	// accountInfo, err := s.client.GetAccountInfo(ctx, metadataAccount)
-	// if err != nil {
-	// 	logc.Errorf(ctx, "GetAccountInfo failed, err: %v", err)
-	// 	return 0, err
-	// }
-
-	// // 解析元数据中的token精度（偏移量=44，长度=1）
-	// if len(accountInfo.Value.Data.GetBinary()) >= 45 {
-	// 	return accountInfo.Value.Data.GetBinary()[44], nil
-	// }
-	return 0, fmt.Errorf("invalid metadata format")
+func (s *SolanaClient) GetMetadataPDA(mint solana.PublicKey) (solana.PublicKey, error) {
+	addr, _, err := solana.FindProgramAddress(
+		[][]byte{
+			[]byte("metadata"),
+			token_metadata.ProgramID.Bytes(),
+			mint.Bytes(),
+		},
+		token_metadata.ProgramID,
+	)
+	return addr, err
 }
 
-// GetAccountNextNonce implements IChainRpcClient.
 func (s *SolanaClient) GetAccountNextNonce(ctx context.Context, address string) (uint64, error) {
-	// todo
 	return 0, nil
 }

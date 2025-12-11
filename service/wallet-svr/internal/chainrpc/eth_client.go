@@ -433,62 +433,42 @@ func (e *ETHClient) GetAccountNextNonce(ctx context.Context, address string) (ui
 // 	GetExtraData(req *account.ExtraDataRequest) (*account.ExtraDataResponse, error)
 // }
 
-// GetTokenName 实现ERC20token名称查询
-func (e *ETHClient) GetTokenName(ctx context.Context, tokenAddress string) (string, error) {
+func (e *ETHClient) GetTokenInfo(ctx context.Context, tokenAddress string) (*types.TokenInfo, error) {
+	var (
+		name     string
+		symbol   string
+		decimals uint8
+	)
 	if utils.IsNativeToken(tokenAddress) {
-		return "Ethereum", nil
+		name = "Ethereum"
+		symbol = "ETH"
+		decimals = 18
+	} else {
+		contract, err := token.NewToken(common.HexToAddress(tokenAddress), e.client)
+		if err != nil {
+			logc.Errorf(ctx, "NewToken error: %v", err)
+			return nil, err
+		}
+		name, err = contract.Name(nil)
+		if err != nil {
+			logc.Errorf(ctx, "Name call error: %v", err)
+			return nil, err
+		}
+		symbol, err = contract.Symbol(nil)
+		if err != nil {
+			logc.Errorf(ctx, "Symbol call error: %v", err)
+			return nil, err
+		}
+		decimals, err = contract.Decimals(nil)
+		if err != nil {
+			logc.Errorf(ctx, "Decimals call error: %v", err)
+			return nil, err
+		}
 	}
 
-	contract, err := token.NewToken(common.HexToAddress(tokenAddress), e.client)
-	if err != nil {
-		logc.Errorf(ctx, "NewToken error: %v", err)
-		return "", err
-	}
-
-	name, err := contract.Name(nil)
-	if err != nil {
-		logc.Errorf(ctx, "Name call error: %v", err)
-		return "", err
-	}
-	return name, nil
-}
-
-// GetTokenSymbol 实现ERC20token符号查询
-func (e *ETHClient) GetTokenSymbol(ctx context.Context, tokenAddress string) (string, error) {
-	if utils.IsNativeToken(tokenAddress) {
-		return "ETH", nil
-	}
-
-	contract, err := token.NewToken(common.HexToAddress(tokenAddress), e.client)
-	if err != nil {
-		logc.Errorf(ctx, "NewToken error: %v", err)
-		return "", err
-	}
-
-	symbol, err := contract.Symbol(nil)
-	if err != nil {
-		logc.Errorf(ctx, "Symbol call error: %v", err)
-		return "", err
-	}
-	return symbol, nil
-}
-
-// GetTokenDecimals 实现ERC20token精度查询
-func (e *ETHClient) GetTokenDecimals(ctx context.Context, tokenAddress string) (uint8, error) {
-	if utils.IsNativeToken(tokenAddress) {
-		return 18, nil
-	}
-
-	contract, err := token.NewToken(common.HexToAddress(tokenAddress), e.client)
-	if err != nil {
-		logc.Errorf(ctx, "NewToken error: %v", err)
-		return 0, err
-	}
-
-	decimals, err := contract.Decimals(nil)
-	if err != nil {
-		logc.Errorf(ctx, "Decimals call error: %v", err)
-		return 0, err
-	}
-	return decimals, nil
+	return &types.TokenInfo{
+		Name:     name,
+		Symbol:   symbol,
+		Decimals: decimals,
+	}, nil
 }

@@ -100,28 +100,17 @@ func (l *TokenLogic) AddToken(ctx context.Context, req *walletsvr.AddTokenReq) e
 		return errs.NewParamErr("token already exists")
 	}
 
-	// 改为3个请求同时发送然后收集结果，使用go的并发
-	tokenName, err := l.chainClient.GetTokenName(ctx, tokenAddress)
+	tokenInfo, err := l.chainClient.GetTokenInfo(ctx, tokenAddress)
 	if err != nil {
-		logc.Errorf(ctx, "GetTokenName err: %v", err)
-		return err
-	}
-	decimals, err := l.chainClient.GetTokenDecimals(ctx, tokenAddress)
-	if err != nil {
-		logc.Errorf(ctx, "GetTokenDecimals err: %v", err)
-		return err
-	}
-	tokenSymbol, err := l.chainClient.GetTokenSymbol(ctx, tokenAddress)
-	if err != nil {
-		logc.Errorf(ctx, "GetTokenSymbol err: %v", err)
+		logc.Errorf(ctx, "GetTokenInfo err: %v", err)
 		return err
 	}
 	newToken := &model.TokenTab{
 		TokenAddress:     tokenAddress,
 		CollectThreshold: collectThreshold,
-		Decimals:         int16(decimals),
-		TokenName:        tokenName,
-		TokenSymbol:      tokenSymbol,
+		Decimals:         int16(tokenInfo.Decimals),
+		TokenName:        tokenInfo.Name,
+		TokenSymbol:      tokenInfo.Symbol,
 		CreateTime:       time.Now(),
 	}
 

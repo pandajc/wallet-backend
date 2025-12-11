@@ -76,4 +76,11 @@ type TransactionDTO struct {
 	BlockNumber          int64
 	Fee                  *big.Int
 	AddressID            int64 // 发起提现用户的地址ID
+	OwnerAddress         string
+}
+
+type TokenInfo struct {
+	Name     string
+	Decimals uint8
+	Symbol   string
 }
