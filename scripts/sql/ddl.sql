@@ -17,7 +17,6 @@ CREATE TABLE addresse_tab (
 CREATE INDEX idx_address_tab_address ON addresse_tab USING btree (address);
 CREATE INDEX idx_address_tab_address_type ON addresse_tab USING btree (address_type);
 
-
 -- balance_tab definition
 
 -- Drop table
@@ -33,7 +32,6 @@ CREATE TABLE balance_tab (
 	lock_balance numeric(78) DEFAULT 0 NOT NULL,
 	create_time timestamp DEFAULT CURRENT_TIMESTAMP NOT NULL,
 	update_time timestamp NULL,
-	address_id int8 DEFAULT 0 NOT NULL,
 	CONSTRAINT balance_tab_address_token_address_key UNIQUE (address, token_address),
 	CONSTRAINT balance_tab_address_type_check CHECK ((address_type = ANY (ARRAY['eoa'::bpchar, 'collect'::bpchar, 'withdraw'::bpchar, 'fee'::bpchar, 'cold'::bpchar]))) NOT VALID,
 	CONSTRAINT balance_tab_balance_check CHECK ((balance >= (0)::numeric)),
