@@ -46,7 +46,7 @@ type balanceTab struct {
 
 	ALL          field.Asterisk
 	ID           field.Int64
-	Address      field.String
+	Address      field.String // possible not equal to address_tab.address, maybe ata address
 	TokenAddress field.String
 	AddressType  field.String
 	Balance      field.Field

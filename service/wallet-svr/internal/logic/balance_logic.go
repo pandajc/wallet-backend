@@ -94,20 +94,15 @@ func (l *BalanceLogic) ListBalanceByAddress(ctx context.Context, address string,
 	return bt.WithContext(ctx).Where(bt.Address.Eq(address)).Limit(limit).Offset(offset).Find()
 }
 
-// 提现成功后减少锁定的余额
+// 余额的变动一定包含在其他事务中，由其他操作保证幂等性，对于同一笔交易必须保证只有一次余额变动
 func (l *BalanceLogic) DecreaseLockBalance(ctx context.Context, address, tokenAddress string, amount decimal.Decimal, db *gorm.DB) error {
-	// 校验amount不能为负数
 	if amount.IsNegative() {
 		return fmt.Errorf("amount cannot be negative")
 	}
-
-	// 使用原生SQL直接更新lock_balance，避免并发问题
 	bt := query.BalanceTab
 	if bt != nil {
 		bt = &query.Use(db).BalanceTab
 	}
-
-	// 直接在SQL层面进行原子性更新，确保lock_balance足够
 	result := db.Exec(`
 		UPDATE balance_tab 
 		SET lock_balance = lock_balance - ? 
@@ -117,23 +112,17 @@ func (l *BalanceLogic) DecreaseLockBalance(ctx context.Context, address, tokenAd
 	if result.Error != nil {
 		return result.Error
 	}
-
-	// 检查是否有记录被更新
 	if result.RowsAffected == 0 {
-		// 再次检查是否因为记录不存在还是lock_balance不足
 		balance, err := bt.WithContext(ctx).Where(
 			bt.Address.Eq(address),
 			bt.TokenAddress.Eq(tokenAddress),
 		).First()
-
 		if err != nil {
 			return err
 		}
-
 		if balance == nil {
 			return fmt.Errorf("balance record does not exist")
 		}
-
 		return fmt.Errorf("insufficient lock balance")
 	}
 
@@ -142,18 +131,14 @@ func (l *BalanceLogic) DecreaseLockBalance(ctx context.Context, address, tokenAd
 
 // 回滚余额锁定
 func (l *BalanceLogic) RollbackLockBalance(ctx context.Context, address, tokenAddress string, amount decimal.Decimal, db *gorm.DB) error {
-	// 校验amount不能为负数
 	if amount.IsNegative() {
 		return fmt.Errorf("amount cannot be negative")
 	}
-
-	// 使用原生SQL直接更新lock_balance和balance，避免并发问题
 	bt := query.BalanceTab
 	if db != nil {
 		bt = &query.Use(db).BalanceTab
 	}
 
-	// 直接在SQL层面进行原子性更新
 	result := db.Exec(`
 		UPDATE balance_tab 
 		SET lock_balance = lock_balance - ?, balance = balance + ? 
@@ -163,43 +148,32 @@ func (l *BalanceLogic) RollbackLockBalance(ctx context.Context, address, tokenAd
 	if result.Error != nil {
 		return result.Error
 	}
-
-	// 检查是否有记录被更新
 	if result.RowsAffected == 0 {
-		// 再次检查是否因为记录不存在还是lock_balance不足
 		balance, err := bt.WithContext(ctx).Where(
 			bt.Address.Eq(address),
 			bt.TokenAddress.Eq(tokenAddress),
 		).First()
-
 		if err != nil {
 			return err
 		}
-
 		if balance == nil {
 			return fmt.Errorf("balance record does not exist")
 		}
-
 		return fmt.Errorf("insufficient lock balance")
 	}
-
 	return nil
 }
 
 // 锁定余额，将balance减少指定金额，lock_balance增加相同金额
 func (l *BalanceLogic) LockBalance(ctx context.Context, address, tokenAddress string, amount decimal.Decimal, db *gorm.DB) error {
-	// 校验amount不能为负数
 	if amount.IsNegative() {
 		return fmt.Errorf("amount cannot be negative")
 	}
-
-	// 使用原生SQL直接更新balance和lock_balance，避免并发问题
 	bt := query.BalanceTab
 	if db != nil {
 		bt = &query.Use(db).BalanceTab
 	}
 
-	// 直接在SQL层面进行原子性更新，确保balance足够
 	result := db.Exec(`
 		UPDATE balance_tab 
 		SET balance = balance - ?, lock_balance = lock_balance + ? 
@@ -209,26 +183,19 @@ func (l *BalanceLogic) LockBalance(ctx context.Context, address, tokenAddress st
 	if result.Error != nil {
 		return result.Error
 	}
-
-	// 检查是否有记录被更新
 	if result.RowsAffected == 0 {
-		// 再次检查是否因为记录不存在还是balance不足
 		balance, err := bt.WithContext(ctx).Where(
 			bt.Address.Eq(address),
 			bt.TokenAddress.Eq(tokenAddress),
 		).First()
-
 		if err != nil {
 			return err
 		}
-
 		if balance == nil {
 			return fmt.Errorf("balance record does not exist")
 		}
-
 		return fmt.Errorf("insufficient balance")
 	}
-
 	return nil
 }
 

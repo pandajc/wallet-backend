@@ -372,9 +372,14 @@ func (l *TransactionLogic) Withdraw(ctx context.Context, req *walletsvr.Withdraw
 	if balance.Balance.BigInt().Cmp(amount) < 0 {
 		return errs.ErrInsufficientBalance
 	}
-
+	withdrawWallet := l.svcCtx.Config.Business.WithdrawWalletAddresses[0]
+	fromAddress, err := l.chainRpc.FindAtaByWalletAndTokenAddress(ctx, withdrawWallet, token)
+	if err != nil {
+		logc.Errorf(ctx, "FindAtaByWalletAndTokenAddress err: %v", err)
+		return err
+	}
 	tx := &types.TransactionDTO{
-		FromAddress:  l.svcCtx.Config.Business.WithdrawWalletAddresses[0],
+		FromAddress:  fromAddress,
 		ToAddress:    req.To,
 		TokenAddress: token,
 		Amount:       amount,

@@ -1,0 +1,64 @@
+package logic
+
+import (
+	"context"
+	"wallet-backend/internal/constants"
+	"wallet-backend/service/wallet-svr/internal/svc"
+)
+
+type ILogicAdaptor interface {
+	GetWalletAndTokenByAta(ctx context.Context, from, inputToken string) (address, tokenAddress string, err error)
+}
+
+func NewLogicAdaptor(svcCtx *svc.ServiceContext, ataLogic IATALogic) ILogicAdaptor {
+	chainName := svcCtx.Config.Chain.ChainName
+	switch chainName {
+	case constants.ChainNameSolana:
+		return NewSolanaLogicAdaptor(svcCtx, ataLogic)
+	case constants.ChainNameEthereum:
+		return NewETHLogicAdaptor(svcCtx, ataLogic)
+	default:
+		return nil
+	}
+}
+
+type SolanaLogicAdaptor struct {
+	serviceContext *svc.ServiceContext
+	ATALogic       IATALogic
+}
+
+func NewSolanaLogicAdaptor(serviceContext *svc.ServiceContext, ataLogic IATALogic) ILogicAdaptor {
+	return &SolanaLogicAdaptor{
+		serviceContext: serviceContext,
+		ATALogic:       ataLogic,
+	}
+}
+
+func (s *SolanaLogicAdaptor) GetWalletAndTokenByAta(ctx context.Context, from, inputToken string) (address, tokenAddress string, err error) {
+	// ignore inputToken, maybe empty string because solana spl token transfer transaction does not contain token address
+	ataTab, err := s.ATALogic.GetByATA(ctx, from)
+	if err != nil {
+		return "", "", err
+	}
+	if ataTab == nil {
+		return "", "", nil
+	}
+	return ataTab.Ata, ataTab.TokenAddress, nil
+}
+
+type ETHLogicAdaptor struct {
+	serviceContext *svc.ServiceContext
+	ATALogic       IATALogic
+}
+
+func NewETHLogicAdaptor(serviceContext *svc.ServiceContext, ataLogic IATALogic) ILogicAdaptor {
+	return &ETHLogicAdaptor{
+		serviceContext: serviceContext,
+		ATALogic:       ataLogic,
+	}
+}
+
+func (s *ETHLogicAdaptor) GetWalletAndTokenByAta(ctx context.Context, from, inputToken string) (address, tokenAddress string, err error) {
+	// eth does not have ata concept, just directly return from and input token address
+	return from, inputToken, nil
+}

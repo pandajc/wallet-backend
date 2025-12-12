@@ -14,7 +14,7 @@ const TableNameAddressTab = "address_tab"
 type AddressTab struct {
 	ID               int64     `gorm:"column:id;type:bigint;primaryKey;autoIncrement:true" json:"id"`
 	Address          string    `gorm:"column:address;type:character varying;not null" json:"address"`
-	AddressType      string    `gorm:"column:address_type;type:character(10);not null;default:eoa" json:"address_type"`
+	AddressType      string    `gorm:"column:address_type;type:character varying;not null;default:eoa" json:"address_type"`
 	PublicKey        string    `gorm:"column:public_key;type:character varying;not null" json:"public_key"`
 	CreateTime       time.Time `gorm:"column:create_time;type:timestamp without time zone;not null;default:CURRENT_TIMESTAMP" json:"create_time"`
 	FeeDepositStatus string    `gorm:"column:fee_deposit_status;type:character varying;not null" json:"fee_deposit_status"`

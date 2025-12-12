@@ -29,14 +29,16 @@ func InitApp(ctx context.Context, c *config.Config) *App {
 	walletServiceServer := server.NewWalletServiceServer(serviceContext, iAddressLogic, iTransactionLogic, iTokenLogic)
 	iBlockLogic := logic.NewBlockLogic()
 	iInternalLogic := logic.NewInternalLogic(serviceContext, iChainRpcClient, iBalanceLogic, iTransactionLogic, iTokenLogic, iAddressLogic)
-	iChainScannerLogic := logic.NewChainScannerLogic(serviceContext, iChainRpcClient, iAddressLogic, iBlockLogic, iTransactionLogic, iBalanceLogic, iTokenLogic, iInternalLogic)
+	iataLogic := logic.NewATALogic(serviceContext, iChainRpcClient, iAddressLogic)
+	iLogicAdaptor := logic.NewLogicAdaptor(serviceContext, iataLogic)
+	iChainScannerLogic := logic.NewChainScannerLogic(serviceContext, iChainRpcClient, iAddressLogic, iBlockLogic, iTransactionLogic, iBalanceLogic, iTokenLogic, iInternalLogic, iLogicAdaptor)
 	app := newApp(walletServiceServer, iChainScannerLogic)
 	return app
 }
 
 // wire.go:
 
-var Set = wire.NewSet(chainrpc.NewSigRPCClient, chainrpc.NewChainRpcClient, server.NewWalletServiceServer, svc.NewServiceContext, logic.NewAddressLogic, logic.NewTransactionLogic, logic.NewChainScannerLogic, logic.NewBalanceLogic, logic.NewBlockLogic, logic.NewInternalLogic, logic.NewTokenLogic)
+var Set = wire.NewSet(chainrpc.NewSigRPCClient, chainrpc.NewChainRpcClient, server.NewWalletServiceServer, svc.NewServiceContext, logic.NewAddressLogic, logic.NewTransactionLogic, logic.NewChainScannerLogic, logic.NewBalanceLogic, logic.NewBlockLogic, logic.NewInternalLogic, logic.NewTokenLogic, logic.NewATALogic, logic.NewLogicAdaptor)
 
 type App struct {
 	WalletServiceServer *server.WalletServiceServer

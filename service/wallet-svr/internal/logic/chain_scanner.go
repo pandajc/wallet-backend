@@ -33,6 +33,7 @@ type ChainScannerLogic struct {
 	balanceLogic     IBalanceLogic
 	tokenLogic       ITokenLogic
 	internalLogic    IInternalLogic
+	logicAdaptor     ILogicAdaptor
 
 	blockTxQueue   IQueue[*BlockTxFromChan]
 	persistTxQueue IQueue[*UpdateTxParams]
@@ -46,6 +47,7 @@ func NewChainScannerLogic(svcCtx *svc.ServiceContext,
 	balanceLogic IBalanceLogic,
 	tokenLogic ITokenLogic,
 	internalLogic IInternalLogic,
+	logicAdaptor ILogicAdaptor,
 
 ) IChainScannerLogic {
 
@@ -58,6 +60,7 @@ func NewChainScannerLogic(svcCtx *svc.ServiceContext,
 		balanceLogic:     balanceLogic,
 		tokenLogic:       tokenLogic,
 		internalLogic:    internalLogic,
+		logicAdaptor:     logicAdaptor,
 
 		blockTxQueue:   NewLocalQueue[*BlockTxFromChan](100),
 		persistTxQueue: NewLocalQueue[*UpdateTxParams](100),
@@ -226,6 +229,7 @@ func (d *ChainScannerLogic) updateTx(ctx context.Context, params *UpdateTxParams
 	txType := params.TxType
 
 	db := d.svcCtx.DB
+
 	err := db.Transaction(func(txDB *gorm.DB) (err error) {
 
 		if txType != constants.TxTypeDeposit {
@@ -241,18 +245,25 @@ func (d *ChainScannerLogic) updateTx(ctx context.Context, params *UpdateTxParams
 			logc.Errorf(ctx, "CreateTxRecord err: %v, tx hash: %v", err, tx.Hash)
 			return err
 		}
-		switch txType {
-		case constants.TxTypeDeposit:
-			// 处理存款交易
-			err = d.balanceLogic.UpsertBalance(ctx, tx.To, tx.TokenAddress, constants.AddressTypeEOA,
+		if txType == constants.TxTypeDeposit {
+			// if solana, convert ata address to wallet address, meanwhile get token address, if eth just return input
+			fromAddress, tokenAddress, err := d.logicAdaptor.GetWalletAndTokenByAta(ctx, tx.From, tx.TokenAddress)
+			if err != nil {
+				logc.Errorf(ctx, "ConvertFromAddress err: %v, tx hash: %v", err, tx.Hash)
+				return err
+			}
+			if len(fromAddress) == 0 {
+				logc.Errorf(ctx, "ConvertFromAddress return fromAddress is empty, input from %v, input token %v, tx hash: %v",
+					tx.From, tx.TokenAddress, tx.Hash)
+				return fmt.Errorf("from address not found")
+			}
+			err = d.balanceLogic.UpsertBalance(ctx, tx.To, tokenAddress, constants.AddressTypeEOA,
 				decimal.NewFromBigInt(tx.Amount, 0), txDB)
 			if err != nil {
 				logc.Errorf(ctx, "UpsertBalance err: %v, tx hash: %v", err, tx.Hash)
 				return err
 			}
-
-		case constants.TxTypeWithdraw:
-			// 处理取款交易
+		} else if txType == constants.TxTypeWithdraw {
 			// from-withdraw wallet, to-external wallet
 			txRaw, err := d.transactionLogic.GetRawTransactionByHash(ctx, tx.Hash)
 			if err != nil {
@@ -262,6 +273,8 @@ func (d *ChainScannerLogic) updateTx(ctx context.Context, params *UpdateTxParams
 			if txRaw == nil {
 				return fmt.Errorf("raw transaction not found, tx hash: %v", tx.Hash)
 			}
+			// withdraw tx, from address in tx is withdraw wallet address, not user address,
+			// so have to query orginal user address by address id in transaction_raw_tab
 			addressTab, err := d.addressLogic.GetByID(ctx, txRaw.AddressID)
 			if err != nil {
 				logc.Errorf(ctx, "GetByID err: %v, address id: %v", err, txRaw.AddressID)
@@ -274,7 +287,7 @@ func (d *ChainScannerLogic) updateTx(ctx context.Context, params *UpdateTxParams
 				addressTab.Address, tx.From, tx.To, tx.Amount, tx.Hash, tx.Status)
 			if tx.Status == 1 {
 				// 成功，把这笔交易锁定的余额去掉
-				err = d.balanceLogic.DecreaseLockBalance(ctx, addressTab.Address, tx.TokenAddress,
+				err = d.balanceLogic.DecreaseLockBalance(ctx, addressTab.Address, txRaw.TokenAddress,
 					decimal.NewFromBigInt(tx.Amount, 0), txDB)
 				if err != nil {
 					logc.Errorf(ctx, "DecreaseLockBalance err: %v, tx hash: %v", err, tx.Hash)
@@ -282,7 +295,7 @@ func (d *ChainScannerLogic) updateTx(ctx context.Context, params *UpdateTxParams
 				}
 			} else {
 				// 失败，回滚锁定的余额
-				err = d.balanceLogic.RollbackLockBalance(ctx, addressTab.Address, tx.TokenAddress,
+				err = d.balanceLogic.RollbackLockBalance(ctx, addressTab.Address, txRaw.TokenAddress,
 					decimal.NewFromBigInt(tx.Amount, 0), txDB)
 				if err != nil {
 					logc.Errorf(ctx, "RollbackLockBalance err: %v, tx hash: %v", err, tx.Hash)
@@ -290,10 +303,10 @@ func (d *ChainScannerLogic) updateTx(ctx context.Context, params *UpdateTxParams
 				}
 			}
 
-		case constants.TxTypeCollection:
-			// 处理归集交易
+		} else {
+			// constants.TxTypeCollection or others
+			logc.Infof(ctx, "Not implemented transaction type: %v, tx hash: %v", txType, tx.Hash)
 		}
-
 		return nil
 	})
 	if errors.Is(err, errs.ErrIdempotentOperation) {

@@ -26,6 +26,8 @@ var Set = wire.NewSet(
 	logic.NewBlockLogic,
 	logic.NewInternalLogic,
 	logic.NewTokenLogic,
+	logic.NewATALogic,
+	logic.NewLogicAdaptor,
 )
 
 func InitApp(ctx context.Context, c *config.Config) *App {

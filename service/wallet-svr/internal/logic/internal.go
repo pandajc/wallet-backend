@@ -254,12 +254,19 @@ func (l *InternalLogic) AllocateTask(ctx context.Context) {
 				return nil, nil
 			}
 			for _, b := range bals {
-				bal, err := l.chainRpcClient.GetBalance(ctx, collectWalletAddr, b.TokenAddress)
+				fromAddress, err := l.chainRpcClient.FindAtaByWalletAndTokenAddress(ctx, collectWalletAddr, b.TokenAddress)
+				if err != nil {
+					logc.Errorf(ctx, "FindAtaByWalletAndTokenAddress err: %v", err)
+					return nil, err
+				}
+				if len(fromAddress) == 0 {
+					continue
+				}
+				bal, err := l.chainRpcClient.GetBalance(ctx, fromAddress, b.TokenAddress)
 				if err != nil {
 					logc.Errorf(ctx, "GetBalance err: %v", err)
 					return nil, err
 				}
-				// bigint如何比较是否大于0
 				if bal.Cmp(big.NewInt(1000000000000000000)) < 0 {
 					continue
 				}
@@ -279,7 +286,8 @@ func (l *InternalLogic) AllocateTask(ctx context.Context) {
 	}
 	err := l.transactionLogic.BatchCreateNoSignTransaction(ctx, txDTOs)
 	if err != nil {
-		logc.Errorf(ctx, "CreateInternalTransaction err: %v", err)
+		logc.Errorf(ctx, "allocate task CreateInternalTransaction err: %v", err)
+		return
 	}
 	logc.Infof(ctx, "allocate task done")
 }

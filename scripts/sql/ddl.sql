@@ -33,6 +33,7 @@ CREATE TABLE balance_tab (
 	lock_balance numeric(78) DEFAULT 0 NOT NULL,
 	create_time timestamp DEFAULT CURRENT_TIMESTAMP NOT NULL,
 	update_time timestamp NULL,
+	address_id int8 DEFAULT 0 NOT NULL,
 	CONSTRAINT balance_tab_address_token_address_key UNIQUE (address, token_address),
 	CONSTRAINT balance_tab_address_type_check CHECK ((address_type = ANY (ARRAY['eoa'::bpchar, 'collect'::bpchar, 'withdraw'::bpchar, 'fee'::bpchar, 'cold'::bpchar]))) NOT VALID,
 	CONSTRAINT balance_tab_balance_check CHECK ((balance >= (0)::numeric)),
@@ -41,7 +42,6 @@ CREATE TABLE balance_tab (
 CREATE INDEX idx_balance_tab_address ON balance_tab USING btree (address);
 CREATE INDEX idx_balance_tab_address_type ON balance_tab USING btree (address_type);
 CREATE INDEX idx_balance_tab_token_address ON balance_tab USING btree (token_address);
-
 
 -- block_tab definition
 
@@ -139,3 +139,20 @@ CREATE TABLE transaction_tab (
 	CONSTRAINT transaction_tab_pkey PRIMARY KEY (id)
 );
 CREATE INDEX transaction_tab_hash ON transaction_tab USING btree (hash);
+
+-- ata_tab definition
+
+-- Drop table
+
+-- DROP TABLE ata_tab;
+
+CREATE TABLE ata_tab (
+	id bigserial NOT NULL,
+	ata varchar NOT NULL,
+	token_address varchar NOT NULL,
+	create_time timestamp DEFAULT CURRENT_TIMESTAMP NOT NULL,
+	address varchar NOT NULL,
+	CONSTRAINT ata_tab_pk PRIMARY KEY (id),
+	CONSTRAINT ata_tab_unique UNIQUE (ata)
+);
+CREATE INDEX ata_tab_address_idx ON ata_tab USING btree (address);

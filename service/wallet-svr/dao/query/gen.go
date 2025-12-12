@@ -18,6 +18,7 @@ import (
 var (
 	Q                 = new(Query)
 	AddressTab        *addressTab
+	AtaTab            *ataTab
 	BalanceTab        *balanceTab
 	BlockTab          *blockTab
 	TokenTab          *tokenTab
@@ -28,6 +29,7 @@ var (
 func SetDefault(db *gorm.DB, opts ...gen.DOOption) {
 	*Q = *Use(db, opts...)
 	AddressTab = &Q.AddressTab
+	AtaTab = &Q.AtaTab
 	BalanceTab = &Q.BalanceTab
 	BlockTab = &Q.BlockTab
 	TokenTab = &Q.TokenTab
@@ -39,6 +41,7 @@ func Use(db *gorm.DB, opts ...gen.DOOption) *Query {
 	return &Query{
 		db:                db,
 		AddressTab:        newAddressTab(db, opts...),
+		AtaTab:            newAtaTab(db, opts...),
 		BalanceTab:        newBalanceTab(db, opts...),
 		BlockTab:          newBlockTab(db, opts...),
 		TokenTab:          newTokenTab(db, opts...),
@@ -51,6 +54,7 @@ type Query struct {
 	db *gorm.DB
 
 	AddressTab        addressTab
+	AtaTab            ataTab
 	BalanceTab        balanceTab
 	BlockTab          blockTab
 	TokenTab          tokenTab
@@ -64,6 +68,7 @@ func (q *Query) clone(db *gorm.DB) *Query {
 	return &Query{
 		db:                db,
 		AddressTab:        q.AddressTab.clone(db),
+		AtaTab:            q.AtaTab.clone(db),
 		BalanceTab:        q.BalanceTab.clone(db),
 		BlockTab:          q.BlockTab.clone(db),
 		TokenTab:          q.TokenTab.clone(db),
@@ -84,6 +89,7 @@ func (q *Query) ReplaceDB(db *gorm.DB) *Query {
 	return &Query{
 		db:                db,
 		AddressTab:        q.AddressTab.replaceDB(db),
+		AtaTab:            q.AtaTab.replaceDB(db),
 		BalanceTab:        q.BalanceTab.replaceDB(db),
 		BlockTab:          q.BlockTab.replaceDB(db),
 		TokenTab:          q.TokenTab.replaceDB(db),
@@ -94,6 +100,7 @@ func (q *Query) ReplaceDB(db *gorm.DB) *Query {
 
 type queryCtx struct {
 	AddressTab        IAddressTabDo
+	AtaTab            IAtaTabDo
 	BalanceTab        IBalanceTabDo
 	BlockTab          IBlockTabDo
 	TokenTab          ITokenTabDo
@@ -104,6 +111,7 @@ type queryCtx struct {
 func (q *Query) WithContext(ctx context.Context) *queryCtx {
 	return &queryCtx{
 		AddressTab:        q.AddressTab.WithContext(ctx),
+		AtaTab:            q.AtaTab.WithContext(ctx),
 		BalanceTab:        q.BalanceTab.WithContext(ctx),
 		BlockTab:          q.BlockTab.WithContext(ctx),
 		TokenTab:          q.TokenTab.WithContext(ctx),

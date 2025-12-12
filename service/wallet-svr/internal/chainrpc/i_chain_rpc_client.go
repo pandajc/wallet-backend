@@ -16,7 +16,6 @@ type IChainRpcClient interface {
 	GetTransactionsByBlockNum(ctx context.Context, blockNum *big.Int) ([]*types.Transaction, *types.Block, error)
 	GetTransactionReceipt(ctx context.Context, hash string) (*types.TransactionConfirmed, error)
 	GetBalance(ctx context.Context, address, tokenAddress string) (*big.Int, error)
-
 	GetFeeInfo(ctx context.Context) (*types.FeeInfo, error)
 	GetGasLimit(ctx context.Context, tokenAddress string) (uint64, error)
 	BuildRawTx(ctx context.Context, txParam types.TransactionDTO) (rawTx string, err error)
@@ -25,4 +24,5 @@ type IChainRpcClient interface {
 	EncodePublicKeyToAddress(ctx context.Context, publicKey string) (string, error)
 	GetAccountNextNonce(ctx context.Context, address string) (uint64, error)
 	GetTokenInfo(ctx context.Context, tokenAddress string) (*types.TokenInfo, error)
+	FindAtaByWalletAndTokenAddress(ctx context.Context, account, tokenAddress string) (string, error)
 }

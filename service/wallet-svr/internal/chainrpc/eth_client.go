@@ -472,3 +472,7 @@ func (e *ETHClient) GetTokenInfo(ctx context.Context, tokenAddress string) (*typ
 		Decimals: decimals,
 	}, nil
 }
+
+func (e *ETHClient) FindAtaByWalletAndTokenAddress(ctx context.Context, account, tokenAddress string) (string, error) {
+	return account, nil
+}

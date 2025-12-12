@@ -15,7 +15,7 @@ const TableNameBalanceTab = "balance_tab"
 // BalanceTab mapped from table <balance_tab>
 type BalanceTab struct {
 	ID           int64           `gorm:"column:id;type:bigint;primaryKey;autoIncrement:true" json:"id"`
-	Address      string          `gorm:"column:address;type:character varying;not null" json:"address"`
+	Address      string          `gorm:"column:address;type:character varying;not null;comment:possible not equal to address_tab.address, maybe ata address" json:"address"` // possible not equal to address_tab.address, maybe ata address
 	TokenAddress string          `gorm:"column:token_address;type:character varying;not null" json:"token_address"`
 	AddressType  string          `gorm:"column:address_type;type:character(10);not null;default:eoa" json:"address_type"`
 	Balance      decimal.Decimal `gorm:"column:balance;type:numeric(78,0);not null" json:"balance"`

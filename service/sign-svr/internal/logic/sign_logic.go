@@ -30,7 +30,6 @@ func NewSignLogic(localDao dao.ILocalDao) ISignLogic {
 	}
 }
 
-// getStrategy 根据算法类型获取对应的签名策略
 func (s *SignLogic) getStrategy(algorithm, chainName string) (SignStrategy, error) {
 	algorithm = strings.ToUpper(algorithm)
 	chainName = strings.ToUpper(chainName)
@@ -39,7 +38,7 @@ func (s *SignLogic) getStrategy(algorithm, chainName string) (SignStrategy, erro
 	case "ECDSA-ETHEREUM":
 		return &ECDSAEthStrategy{}, nil
 	case "ED25519-SOLANA":
-		return &Ed25519Strategy{}, nil
+		return &Ed25519SolanaStrategy{}, nil
 	default:
 		return nil, fmt.Errorf("unsupported algorithm: %s, chainName: %s", algorithm, chainName)
 	}
@@ -51,15 +50,11 @@ func (s *SignLogic) CreateSignature(ctx context.Context, req *sign.SignatureRequ
 	if req == nil || req.PublicKey == "" {
 		return nil, errs.NewParamErr("invalid signature request parameters")
 	}
-
-	// 获取签名策略
 	strategy, err := s.getStrategy(req.Algorithm, req.ChainName)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get signature strategy: %w", err)
 	}
 
-	// 使用策略进行签名
-	// 从数据库查询私钥
 	privateKeyBytes, err := s.localDao.Get(ctx, []byte(req.PublicKey))
 	if err != nil {
 		return nil, fmt.Errorf("failed to get private key from database: %w", err)
@@ -86,31 +81,26 @@ func (s *SignLogic) BatchCreateSignatures(ctx context.Context, reqs []*sign.Sign
 	responses := make([]*sign.SignatureResponse, 0, len(reqs))
 	for _, req := range reqs {
 		if req == nil || req.PublicKey == "" {
-			continue // 跳过无效请求
+			continue
 		}
 
-		// 获取签名策略
 		strategy, err := s.getStrategy(req.Algorithm, req.ChainName)
 
 		if err != nil {
 			logc.Errorf(ctx, "failed to get signature strategy for algorithm %s: %v", req.Algorithm, err)
 			return nil, fmt.Errorf("failed to get signature strategy for algorithm %s: %w", req.Algorithm, err)
 		}
-
-		// 使用策略进行签名
-		// 从数据库查询私钥
 		privateKeyBytes, err := s.localDao.Get(ctx, []byte(req.PublicKey))
 		if err != nil {
 			logc.Errorf(ctx, "failed to get private key from database for public key %s: %v", req.PublicKey, err)
-			continue // 跳过无法获取私钥的请求
+			continue
 		}
 		privateKey := string(privateKeyBytes)
 		signature, err := strategy.Sign(ctx, privateKey, req.Data)
 		if err != nil {
 			logc.Errorf(ctx, "failed to sign data %s: %v", req.Data, err)
-			continue // 跳过签名失败的请求
+			continue
 		}
-
 		response := &sign.SignatureResponse{
 			Data:      signature,
 			PublicKey: req.PublicKey,
@@ -128,15 +118,10 @@ func (s *SignLogic) VerifySignature(ctx context.Context, req *sign.VerifyRequest
 	if req == nil || req.Signature == "" || req.PublicKey == "" {
 		return nil, errs.NewParamErr("invalid verification request parameters")
 	}
-
-	// 获取签名策略
 	strategy, err := s.getStrategy(req.Algorithm, req.ChainName)
-
 	if err != nil {
 		return nil, fmt.Errorf("failed to get signature strategy: %w", err)
 	}
-
-	// 使用策略进行签名验证
 	valid, err := strategy.Verify(ctx, &types.VerifyRequest{
 		Data:      req.Data,
 		Signature: req.Signature,
@@ -145,7 +130,6 @@ func (s *SignLogic) VerifySignature(ctx context.Context, req *sign.VerifyRequest
 	if err != nil {
 		return nil, fmt.Errorf("failed to verify signature: %w", err)
 	}
-
 	return &sign.VerifyResponse{
 		Valid: valid,
 	}, nil
@@ -158,15 +142,10 @@ func (s *SignLogic) GenerateKeyPairs(ctx context.Context, req *sign.GenerateKeyP
 	if count <= 0 || count > 100 {
 		return nil, errs.NewParamErr("invalid count parameter")
 	}
-
-	// 获取签名策略
 	strategy, err := s.getStrategy(req.Algorithm, req.ChainName)
-
 	if err != nil {
 		return nil, fmt.Errorf("failed to get signature strategy: %w", err)
 	}
-
-	// 准备批量插入的数据
 	batchData := make(map[string][]byte, count*2)
 	var resData []string
 	for i := 0; i < int(count); i++ {
@@ -175,12 +154,9 @@ func (s *SignLogic) GenerateKeyPairs(ctx context.Context, req *sign.GenerateKeyP
 			logc.Errorf(ctx, "Failed to generate key pair: %v", err)
 			return nil, fmt.Errorf("failed to generate key pair: %w", err)
 		}
-
-		// 将公钥和私钥添加到批量数据中
 		batchData[keyPair.PublicKey] = []byte(keyPair.PrivateKey)
 		resData = append(resData, keyPair.PublicKey)
 	}
-
 	// 批量存储到数据库
 	if err := s.localDao.BatchPut(ctx, batchData); err != nil {
 		logc.Errorf(ctx, "Failed to batch put key pairs to database: %v", err)

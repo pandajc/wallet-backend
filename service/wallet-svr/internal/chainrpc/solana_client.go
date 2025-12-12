@@ -10,7 +10,6 @@ import (
 	"wallet-backend/service/wallet-svr/internal/types"
 
 	ag_binary "github.com/gagliardetto/binary"
-	bin "github.com/gagliardetto/binary"
 	token_metadata "github.com/gagliardetto/metaplex-go/clients/token-metadata"
 	"github.com/gagliardetto/solana-go"
 	"github.com/gagliardetto/solana-go/programs/system"
@@ -342,6 +341,13 @@ func (s *SolanaClient) EncodePublicKeyToAddress(ctx context.Context, publicKey s
 }
 
 func (s *SolanaClient) GetTokenInfo(ctx context.Context, tokenAddress string) (*types.TokenInfo, error) {
+	if len(tokenAddress) == 0 {
+		return &types.TokenInfo{
+			Decimals: 9,
+			Name:     "Solana",
+			Symbol:   "SOL",
+		}, nil
+	}
 	mintAccountKey, err := solana.PublicKeyFromBase58(tokenAddress)
 	if err != nil {
 		logc.Errorf(ctx, "GetTokenInfo PublicKeyFromBase58 failed, err: %v", err)
@@ -364,7 +370,7 @@ func (s *SolanaClient) GetTokenInfo(ctx context.Context, tokenAddress string) (*
 	}
 
 	var mint soltoken.Mint
-	err = bin.NewBorshDecoder(resp.GetBinary()).Decode(&mint)
+	err = ag_binary.NewBorshDecoder(resp.GetBinary()).Decode(&mint)
 	if err != nil {
 		logc.Errorf(ctx, "GetTokenInfo NewBorshDecoder Decode failed, err: %v", err)
 		return nil, err
@@ -384,13 +390,13 @@ func (s *SolanaClient) GetTokenInfo(ctx context.Context, tokenAddress string) (*
 	return tokenInfo, nil
 }
 
-func (s *SolanaClient) GetTokenMintMetadata(ctx context.Context, mintAccout solana.PublicKey) (*token_metadata.Metadata, error) {
-	metadataAccount, err := s.GetMetadataPDA(mintAccout)
+func (s *SolanaClient) GetTokenMintMetadata(ctx context.Context, mintAccountKey solana.PublicKey) (*token_metadata.Metadata, error) {
+	metadataPDA, err := s.GetMetadataPDA(mintAccountKey)
 	if err != nil {
 		logc.Errorf(ctx, "GetTokenMintMetadata call GetMetadataPDA failed, err: %v", err)
 		return nil, err
 	}
-	res, err := s.client.GetAccountInfoWithOpts(ctx, metadataAccount, &rpc.GetAccountInfoOpts{Commitment: rpc.CommitmentFinalized})
+	res, err := s.client.GetAccountInfoWithOpts(ctx, metadataPDA, &rpc.GetAccountInfoOpts{Commitment: rpc.CommitmentFinalized})
 	if err != nil {
 		if errors.Is(err, rpc.ErrNotFound) {
 			return nil, nil
@@ -423,4 +429,27 @@ func (s *SolanaClient) GetMetadataPDA(mint solana.PublicKey) (solana.PublicKey, 
 
 func (s *SolanaClient) GetAccountNextNonce(ctx context.Context, address string) (uint64, error) {
 	return 0, nil
+}
+
+func (s *SolanaClient) FindAtaByWalletAndTokenAddress(ctx context.Context, account, tokenAddress string) (string, error) {
+	if tokenAddress == "" {
+		return account, nil
+	}
+	accountKey, err := solana.PublicKeyFromBase58(account)
+	if err != nil {
+		logc.Errorf(ctx, "ConvertAccountAddressWithToken PublicKeyFromBase58  failed, account: %v, err: %v", account, err)
+		return "", err
+	}
+	mintKey, err := solana.PublicKeyFromBase58(tokenAddress)
+	if err != nil {
+		logc.Errorf(ctx, "ConvertAccountAddressWithToken PublicKeyFromBase58  failed, tokenAddress: %v, err: %v", tokenAddress, err)
+		return "", err
+	}
+	ataKey, _, err := solana.FindAssociatedTokenAddress(accountKey, mintKey)
+	if err != nil {
+		logc.Errorf(ctx, "ConvertAccountAddressWithToken FindAssociatedTokenAddress err: %v", err)
+		return "", err
+	}
+	return ataKey.String(), nil
+
 }
