@@ -17,15 +17,17 @@ type WalletServiceServer struct {
 	addressLogic     logic.IAddressLogic
 	transactionLogic logic.ITransactionLogic
 	tokenLogic       logic.ITokenLogic
+	ataLogic         logic.IATALogic
 }
 
 func NewWalletServiceServer(svcCtx *svc.ServiceContext, addressLogic logic.IAddressLogic,
-	transactionLogic logic.ITransactionLogic, tokenLogic logic.ITokenLogic) *WalletServiceServer {
+	transactionLogic logic.ITransactionLogic, tokenLogic logic.ITokenLogic, ataLogic logic.IATALogic) *WalletServiceServer {
 	return &WalletServiceServer{
 		svcCtx:           svcCtx,
 		addressLogic:     addressLogic,
 		transactionLogic: transactionLogic,
 		tokenLogic:       tokenLogic,
+		ataLogic:         ataLogic,
 	}
 }
 
@@ -45,6 +47,15 @@ func (s *WalletServiceServer) ApplyAccounts(ctx context.Context, in *walletsvr.A
 		return nil, err
 	}
 	return &walletsvr.ApplyAccountsResp{Data: accounts}, nil
+}
+
+// 初始化ata记录，solana deposit前调用
+func (s *WalletServiceServer) InitATA(ctx context.Context, req *walletsvr.InitATAReq) (*walletsvr.InitATAResp, error) {
+	err := s.ataLogic.InsertATA(ctx, req.Owner, req.TokenAddress)
+	if err != nil {
+		return nil, err
+	}
+	return &walletsvr.InitATAResp{}, nil
 }
 
 func (s *WalletServiceServer) AddToken(ctx context.Context, req *walletsvr.AddTokenReq) (*walletsvr.AddTokenResp, error) {

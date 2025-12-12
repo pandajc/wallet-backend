@@ -22,6 +22,7 @@ const (
 	WalletService_Withdraw_FullMethodName      = "/walletsvr.WalletService/Withdraw"
 	WalletService_ApplyAccounts_FullMethodName = "/walletsvr.WalletService/ApplyAccounts"
 	WalletService_AddToken_FullMethodName      = "/walletsvr.WalletService/AddToken"
+	WalletService_InitATA_FullMethodName       = "/walletsvr.WalletService/InitATA"
 )
 
 // WalletServiceClient is the client API for WalletService service.
@@ -36,6 +37,8 @@ type WalletServiceClient interface {
 	ApplyAccounts(ctx context.Context, in *ApplyAccountsReq, opts ...grpc.CallOption) (*ApplyAccountsResp, error)
 	// 添加token接口
 	AddToken(ctx context.Context, in *AddTokenReq, opts ...grpc.CallOption) (*AddTokenResp, error)
+	// 初始化ata记录，solana deposit前调用
+	InitATA(ctx context.Context, in *InitATAReq, opts ...grpc.CallOption) (*InitATAResp, error)
 }
 
 type walletServiceClient struct {
@@ -76,6 +79,16 @@ func (c *walletServiceClient) AddToken(ctx context.Context, in *AddTokenReq, opt
 	return out, nil
 }
 
+func (c *walletServiceClient) InitATA(ctx context.Context, in *InitATAReq, opts ...grpc.CallOption) (*InitATAResp, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(InitATAResp)
+	err := c.cc.Invoke(ctx, WalletService_InitATA_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // WalletServiceServer is the server API for WalletService service.
 // All implementations must embed UnimplementedWalletServiceServer
 // for forward compatibility.
@@ -88,6 +101,8 @@ type WalletServiceServer interface {
 	ApplyAccounts(context.Context, *ApplyAccountsReq) (*ApplyAccountsResp, error)
 	// 添加token接口
 	AddToken(context.Context, *AddTokenReq) (*AddTokenResp, error)
+	// 初始化ata记录，solana deposit前调用
+	InitATA(context.Context, *InitATAReq) (*InitATAResp, error)
 	mustEmbedUnimplementedWalletServiceServer()
 }
 
@@ -106,6 +121,9 @@ func (UnimplementedWalletServiceServer) ApplyAccounts(context.Context, *ApplyAcc
 }
 func (UnimplementedWalletServiceServer) AddToken(context.Context, *AddTokenReq) (*AddTokenResp, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method AddToken not implemented")
+}
+func (UnimplementedWalletServiceServer) InitATA(context.Context, *InitATAReq) (*InitATAResp, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method InitATA not implemented")
 }
 func (UnimplementedWalletServiceServer) mustEmbedUnimplementedWalletServiceServer() {}
 func (UnimplementedWalletServiceServer) testEmbeddedByValue()                       {}
@@ -182,6 +200,24 @@ func _WalletService_AddToken_Handler(srv interface{}, ctx context.Context, dec f
 	return interceptor(ctx, in, info, handler)
 }
 
+func _WalletService_InitATA_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(InitATAReq)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(WalletServiceServer).InitATA(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: WalletService_InitATA_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(WalletServiceServer).InitATA(ctx, req.(*InitATAReq))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // WalletService_ServiceDesc is the grpc.ServiceDesc for WalletService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -200,6 +236,10 @@ var WalletService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "AddToken",
 			Handler:    _WalletService_AddToken_Handler,
+		},
+		{
+			MethodName: "InitATA",
+			Handler:    _WalletService_InitATA_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

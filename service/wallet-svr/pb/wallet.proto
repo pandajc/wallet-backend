@@ -49,6 +49,17 @@ message AddTokenResp {
     string msg = 2;
 }
 
+// InitATAReq 请求消息
+message InitATAReq {
+  string owner = 1;  // 所有者地址
+  string token_address = 2;  // mint账户地址
+}
+
+// InitATAResp 响应消息
+message InitATAResp {
+    int32 code = 1;  
+    string msg = 2;
+}
 
 // 钱包服务定义
 service WalletService {
@@ -60,5 +71,8 @@ service WalletService {
   
   // 添加token接口
   rpc AddToken(AddTokenReq) returns (AddTokenResp);
+
+  // 初始化ata记录，solana deposit前调用
+  rpc InitATA(InitATAReq) returns (InitATAResp);
 
 }
