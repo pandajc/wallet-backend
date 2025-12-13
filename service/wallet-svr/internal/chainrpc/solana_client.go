@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math/big"
 
+	"wallet-backend/service/wallet-svr/internal/svc"
 	"wallet-backend/service/wallet-svr/internal/types"
 
 	ag_binary "github.com/gagliardetto/binary"
@@ -22,11 +23,13 @@ import (
 
 type SolanaClient struct {
 	client *rpc.Client
+	svcCtx *svc.ServiceContext
 }
 
-func newSolanaClient(ctx context.Context, rpcUrl string) IChainRpcClient {
+func newSolanaClient(ctx context.Context, svcCtx *svc.ServiceContext) IChainRpcClient {
+	rpcUrl := svcCtx.Config.Chain.ChainRpcUrls[0]
 	client := rpc.New(rpcUrl)
-	return &SolanaClient{client: client}
+	return &SolanaClient{client: client, svcCtx: svcCtx}
 }
 
 func (s *SolanaClient) GetGasLimit(ctx context.Context, token string) (uint64, error) {

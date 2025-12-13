@@ -2,13 +2,25 @@ package chainrpc
 
 import (
 	"context"
+	"fmt"
 	"math/big"
+	"wallet-backend/internal/constants"
 	"wallet-backend/service/wallet-svr/internal/svc"
 	"wallet-backend/service/wallet-svr/internal/types"
 )
 
-func NewChainRpcClient(ctx context.Context, serviceContext *svc.ServiceContext) IChainRpcClient {
-	return newETHClient(ctx, serviceContext)
+func NewChainRpcClient(ctx context.Context, svcCtx *svc.ServiceContext) IChainRpcClient {
+	chainName := svcCtx.Config.Chain.ChainName
+	switch chainName {
+	case constants.ChainNameEthereum:
+		return newETHClient(ctx, svcCtx)
+	case constants.ChainNameSolana:
+		return newSolanaClient(ctx, svcCtx)
+	case constants.ChainNameSui:
+		return newSuiClient(ctx, svcCtx)
+	default:
+		panic(fmt.Sprintf("chain %v not supported", chainName))
+	}
 }
 
 type IChainRpcClient interface {

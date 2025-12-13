@@ -118,4 +118,5 @@ func (fd FeeDepositStatus) String() string {
 const (
 	ChainNameEthereum = "ethereum"
 	ChainNameSolana   = "solana"
+	ChainNameSui      = "sui"
 )

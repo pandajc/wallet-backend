@@ -18,7 +18,7 @@ func NewLogicAdaptor(svcCtx *svc.ServiceContext, ataLogic IATALogic) ILogicAdapt
 	case constants.ChainNameEthereum:
 		return NewETHLogicAdaptor(svcCtx, ataLogic)
 	default:
-		return nil
+		return NewETHLogicAdaptor(svcCtx, ataLogic)
 	}
 }
 
