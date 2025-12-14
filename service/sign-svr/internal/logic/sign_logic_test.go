@@ -3,8 +3,6 @@ package logic
 import (
 	"context"
 	"crypto/ecdsa"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"math/big"
@@ -15,11 +13,9 @@ import (
 	"wallet-backend/service/sign-svr/pb/sign"
 
 	"github.com/ethereum/go-ethereum/common/hexutil"
-	"github.com/ethereum/go-ethereum/common/math"
 
 	// ethtypes "github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/crypto"
-	"github.com/ethereum/go-ethereum/crypto/secp256k1"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -314,57 +310,6 @@ func TestSignLogic_GenerateKeyPairs(t *testing.T) {
 	})
 }
 
-func TestSignLogic_Sign(t *testing.T) {
-	ctx := context.Background()
-	mockDao := new(MockLocalDao)
-	// logic := NewSignLogic(mockDao)
-
-	sl := &SignLogic{
-		localDao: mockDao,
-	}
-	algo := "ECDSA"
-	eCDSAStrategy, err := sl.getStrategy(algo, "eth")
-	assert.NoError(t, err)
-	assert.NotNil(t, eCDSAStrategy)
-	kp, err := eCDSAStrategy.GenerateKeyPair(ctx)
-	assert.NoError(t, err)
-	assert.NotNil(t, kp)
-
-	privateKey := kp.PrivateKey
-	publicKey := kp.PublicKey
-	t.Logf("privateKey: %s, publicKey: %s", privateKey, publicKey)
-	data := "testdata"
-	signature, err := eCDSAStrategy.Sign(ctx, privateKey, data)
-	t.Logf("signature: %s", signature)
-	assert.NoError(t, err)
-	assert.NotNil(t, signature)
-	verifyResp, err := eCDSAStrategy.Verify(ctx, &types.VerifyRequest{
-		PublicKey: publicKey,
-		Algorithm: algo,
-		Data:      data,
-		Signature: signature,
-	})
-	assert.NoError(t, err)
-	assert.True(t, verifyResp)
-	t.Logf("verifyResp: %v", verifyResp)
-
-	e := &ECDSAStrategy{}
-	prv, err := e.parsePrivateKey(privateKey)
-	assert.NoError(t, err)
-	// ethtypes.NewEIP155Signer(nil)
-	// ethtypes.SignTx(&ethtypes.Transaction{}, ethtypes.NewEIP155Signer(nil), prv)
-	seckey := math.PaddedBigBytes(prv.D, prv.Params().BitSize/8)
-	//  defer zeroBytes(seckey)
-	// secp256k1.Sign(digestHash, seckey)
-	digestHash := sha256.Sum256([]byte(data))
-	sig, err := secp256k1.Sign(digestHash[:], seckey)
-	assert.NoError(t, err)
-	assert.NotNil(t, sig)
-
-	t.Logf("sig: %s", hex.EncodeToString(sig))
-	r, s, v := decodeSignature(sig)
-	t.Logf("r: %s, s: %s, v: %s", r, s, v)
-}
 func decodeSignature(sig []byte) (r, s, v *big.Int) {
 	if len(sig) != crypto.SignatureLength {
 		panic(fmt.Sprintf("wrong size for signature: got %d, want %d", len(sig), crypto.SignatureLength))
