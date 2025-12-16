@@ -62,15 +62,12 @@ func (s *SignLogic) CreateSignature(ctx context.Context, req *sign.SignatureRequ
 		return nil, fmt.Errorf("failed to get private key from database: %w", err)
 	}
 	privateKey := string(privateKeyBytes)
-	signature, err := strategy.Sign(ctx, privateKey, req.Data)
+	sigResp, err := strategy.Sign(ctx, privateKey, req.Data)
 	if err != nil {
 		return nil, fmt.Errorf("failed to sign data: %w", err)
 	}
-
-	return &sign.SignatureResponse{
-		Data:      signature,
-		PublicKey: req.PublicKey,
-	}, nil
+	sigResp.PublicKey = req.PublicKey
+	return sigResp, nil
 }
 
 func (s *SignLogic) BatchCreateSignatures(ctx context.Context, reqs []*sign.SignatureRequest) ([]*sign.SignatureResponse, error) {
@@ -98,17 +95,13 @@ func (s *SignLogic) BatchCreateSignatures(ctx context.Context, reqs []*sign.Sign
 			continue
 		}
 		privateKey := string(privateKeyBytes)
-		signature, err := strategy.Sign(ctx, privateKey, req.Data)
+		sigResp, err := strategy.Sign(ctx, privateKey, req.Data)
 		if err != nil {
 			logc.Errorf(ctx, "failed to sign data %s: %v", req.Data, err)
 			continue
 		}
-		response := &sign.SignatureResponse{
-			Data:      signature,
-			PublicKey: req.PublicKey,
-		}
-
-		responses = append(responses, response)
+		sigResp.PublicKey = req.PublicKey
+		responses = append(responses, sigResp)
 	}
 
 	return responses, nil

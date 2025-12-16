@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"wallet-backend/service/sign-svr/internal/types"
+	"wallet-backend/service/sign-svr/pb/sign"
 
 	ethtypes "github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/rlp"
@@ -19,23 +20,23 @@ import (
 type ECDSAEthStrategy struct{}
 
 // Sign 实现ECDSA签名逻辑
-func (e *ECDSAEthStrategy) Sign(ctx context.Context, privateKeyStr, data string) (string, error) {
+func (e *ECDSAEthStrategy) Sign(ctx context.Context, privateKeyStr, data string) (*sign.SignatureResponse, error) {
 	rawTxBytes, err := hex.DecodeString(data)
 	if err != nil {
 		logc.Errorf(ctx, "DecodeString err %v", err)
-		return "", err
+		return nil, err
 	}
 	dt := &ethtypes.DynamicFeeTx{}
 	err = rlp.DecodeBytes(rawTxBytes, dt)
 	if err != nil {
 		logc.Errorf(ctx, "DecodeBytes err %v", err)
-		return "", err
+		return nil, err
 	}
 	dynamicFeeTx := ethtypes.NewTx(dt)
 	privateKey, err := crypto.HexToECDSA(privateKeyStr)
 	if err != nil {
 		logc.Errorf(ctx, "failed to parse private key: %v", err)
-		return "", fmt.Errorf("failed to parse private key: %w", err)
+		return nil, fmt.Errorf("failed to parse private key: %w", err)
 	}
 	// 正常不允许打印，这里只为了调试
 	logc.Infof(ctx, "private key %v", privateKeyStr)
@@ -43,14 +44,17 @@ func (e *ECDSAEthStrategy) Sign(ctx context.Context, privateKeyStr, data string)
 	signedTx, err := ethtypes.SignTx(dynamicFeeTx, ethtypes.LatestSignerForChainID(dt.ChainID), privateKey)
 	if err != nil {
 		logc.Errorf(ctx, "failed to sign transaction: %v", err)
-		return "", fmt.Errorf("failed to sign transaction: %w", err)
+		return nil, fmt.Errorf("failed to sign transaction: %w", err)
 	}
 	signedTxBytes, err := rlp.EncodeToBytes(signedTx)
 	if err != nil {
 		logc.Errorf(ctx, "EncodeToBytes err %v", err)
-		return "", err
+		return nil, err
 	}
-	return hex.EncodeToString(signedTxBytes), nil
+	return &sign.SignatureResponse{
+		Data:            hex.EncodeToString(signedTxBytes),
+		DataContainsSig: true,
+	}, nil
 }
 
 // GenerateKeyPair 生成ECDSA密钥对

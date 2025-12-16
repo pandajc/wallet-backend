@@ -285,11 +285,15 @@ func (l *TransactionLogic) SendRawTransaction(ctx context.Context, txID int64) e
 	if len(addressTab.PublicKey) == 0 {
 		return fmt.Errorf("user public key not found, address: %s", tx.FromAddress)
 	}
-	txWithSigHex, err := l.sigRpc.Sign(ctx, constants.SigAlgEcdsa, addressTab.PublicKey, rawTxHex)
+	signResp, err := l.sigRpc.Sign(ctx, constants.SigAlgEcdsa, addressTab.PublicKey, rawTxHex)
 
 	if err != nil {
 		logc.Errorf(ctx, "Sign err: %v", err)
 		return err
+	}
+	txWithSigHex := signResp.Data
+	if !signResp.DataContainsSig {
+		// todo 加签名
 	}
 	// txWithSigHex, txHash, err := l.chainRpc.BuildSignedRawTx(ctx, rawTxHex, sigHex)
 	// if err != nil {
