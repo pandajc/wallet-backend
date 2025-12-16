@@ -2,6 +2,7 @@ package chainrpc
 
 import (
 	"context"
+	"crypto/ed25519"
 	"encoding/base64"
 	"math/big"
 	"testing"
@@ -19,8 +20,8 @@ import (
 )
 
 var (
-	sk = "AP???NY"
-	// sk = "suiprivkey???????"
+	sk    = "suiprivkey1qrefwyrmm5rh4w9f5t7un6xkzxv05elr36g89u8v8a28mcu8vpe4sy0pc4c"
+	b64sk = "APKXEHvdB3q4qaL9yejWEZj6Z+OOkHLw7D9UfeOHYHNY"
 )
 
 func TestSigner(t *testing.T) {
@@ -35,6 +36,36 @@ func TestSigner(t *testing.T) {
 	}
 
 	t.Logf("signer: %v", sr.Address)
+}
+
+func TestToBase64(t *testing.T) {
+	sr, err := signer.NewSignerWithSecretKey(sk)
+	if err != nil {
+		t.Errorf("failed to create signer err: %v", err)
+	}
+	keystoreStr := pkByte2B64(sr.PriKey)
+	t.Logf("base64 secret: %s", keystoreStr)
+}
+
+func pkByte2B64(priKey ed25519.PrivateKey) string {
+	flag := byte(0x00) // Ed25519 的 flag
+	keyWithFlag := append([]byte{flag}, priKey[:32]...)
+
+	// 2. Base64 编码
+	keystoreStr := base64.StdEncoding.EncodeToString(keyWithFlag)
+	return keystoreStr
+}
+
+func TestBase64ToSigner(t *testing.T) {
+	decoded, err := base64.StdEncoding.DecodeString(b64sk)
+	if err != nil {
+		t.Errorf("failed to decode base64 secret err: %v", err)
+	}
+	sr := signer.NewSigner(decoded[1:])
+
+	t.Logf("signer: %v", sr.Address)
+	keystoreStr := pkByte2B64(sr.PriKey)
+	t.Logf("base64 secret: %s", keystoreStr)
 }
 
 func Base64SecretToBech32(sk string) (string, error) {
