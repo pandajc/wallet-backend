@@ -76,7 +76,8 @@ func TestEthClient(t *testing.T) {
 	}
 
 	// 发送交易
-	hash, err := ethClient.SendTransaction(ctx, txWithSigHex)
+	hash, err := ethClient.SendTransaction(ctx, txWithSigHex, []string{})
+
 	if err != nil {
 		t.Fatal(err)
 	}

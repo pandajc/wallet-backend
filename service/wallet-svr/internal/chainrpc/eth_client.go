@@ -294,7 +294,9 @@ func (e *ETHClient) BuildRawTx(ctx context.Context, txParam types.TransactionDTO
 
 }
 
-func (e *ETHClient) BuildSignedRawTx(ctx context.Context, rawTxHex string, sigHex string) (txWithSigHex string, txHash string, err error) {
+func (e *ETHClient) BuildSignedRawTx(ctx context.Context, rawTxHex string, sigHex []string) (
+	txWithSigHex interface{}, txHash string, err error) {
+
 	chainID, err := e.client.NetworkID(ctx)
 	if err != nil {
 		logc.Errorf(ctx, "NetworkID err %v", err)
@@ -311,7 +313,7 @@ func (e *ETHClient) BuildSignedRawTx(ctx context.Context, rawTxHex string, sigHe
 		logc.Errorf(ctx, "DecodeBytes err %v", err)
 		return "", "", err
 	}
-	sigBytes, err := hex.DecodeString(sigHex)
+	sigBytes, err := hex.DecodeString(sigHex[0])
 	if err != nil {
 		logc.Errorf(ctx, "DecodeString err %v", err)
 		return "", "", err
@@ -353,7 +355,7 @@ func (e *ETHClient) buildErc20Data2(toAddress common.Address, amount *big.Int) (
 	return data, nil
 }
 
-func (e *ETHClient) SendTransaction(ctx context.Context, rawTxWithSigHex string) (string, error) {
+func (e *ETHClient) SendTransaction(ctx context.Context, rawTxWithSigHex string, sigs []string) (string, error) {
 	txToBeSent := new(ethtypes.Transaction)
 	rawTxBytes, err := hex.DecodeString(rawTxWithSigHex)
 	if err != nil {

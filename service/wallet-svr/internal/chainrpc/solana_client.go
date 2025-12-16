@@ -272,14 +272,15 @@ func (s *SolanaClient) BuildRawTx(ctx context.Context, txParam types.Transaction
 	return txStr, nil
 }
 
-func (s *SolanaClient) BuildSignedRawTx(ctx context.Context, rawTxEncoded string, sigEncoded string) (
-	txWithSig string, txHash string, err error) {
+func (s *SolanaClient) BuildSignedRawTx(ctx context.Context, rawTxEncoded string, sigEncoded []string) (
+
+	txWithSig interface{}, txHash string, err error) {
 	tx, err := solana.TransactionFromBase64(rawTxEncoded)
 	if err != nil {
 		logc.Errorf(ctx, "BuildSignedRawTx TransactionFromBase64 failed, err: %v", err)
 		return "", "", err
 	}
-	signature, err := solana.SignatureFromBase58(sigEncoded)
+	signature, err := solana.SignatureFromBase58(sigEncoded[0])
 	if err != nil {
 		logc.Errorf(ctx, "BuildSignedRawTx SignatureFromBase58 failed, err: %v", err)
 		return "", "", err
@@ -293,7 +294,7 @@ func (s *SolanaClient) BuildSignedRawTx(ctx context.Context, rawTxEncoded string
 	return txWithSig, signature.String(), nil
 }
 
-func (s *SolanaClient) SendTransaction(ctx context.Context, rawTxWithSigEncoded string) (string, error) {
+func (s *SolanaClient) SendTransaction(ctx context.Context, rawTxWithSigEncoded string, sigs []string) (string, error) {
 	tx, err := solana.TransactionFromBase64(rawTxWithSigEncoded)
 	if err != nil {
 		logc.Errorf(ctx, "SendTransaction TransactionFromBase64 failed, err: %v", err)

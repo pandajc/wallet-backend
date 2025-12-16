@@ -291,16 +291,8 @@ func (l *TransactionLogic) SendRawTransaction(ctx context.Context, txID int64) e
 		logc.Errorf(ctx, "Sign err: %v", err)
 		return err
 	}
-	txWithSigHex := signResp.Data
-	if !signResp.DataContainsSig {
-		// todo 加签名
-	}
-	// txWithSigHex, txHash, err := l.chainRpc.BuildSignedRawTx(ctx, rawTxHex, sigHex)
-	// if err != nil {
-	// 	logc.Errorf(ctx, "BuildSignedRawTx err: %v", err)
-	// 	return err
-	// }
-	txHash, err := l.chainRpc.SendTransaction(ctx, txWithSigHex)
+	txWithSigStr := signResp.Data
+	txHash, err := l.chainRpc.SendTransaction(ctx, signResp.Data, []string{signResp.Signature})
 	if err != nil {
 		logc.Errorf(ctx, "SendTransaction err: %v", err)
 		return err
@@ -308,7 +300,7 @@ func (l *TransactionLogic) SendRawTransaction(ctx context.Context, txID int64) e
 	status := string(constants.TxStatusBroadcasted)
 	txp := &model.TransactionRawTabPtr{
 		ID:        &tx.ID,
-		TxSignHex: &txWithSigHex,
+		TxSignHex: &txWithSigStr,
 		Hash:      &txHash,
 		Status:    &status,
 	}

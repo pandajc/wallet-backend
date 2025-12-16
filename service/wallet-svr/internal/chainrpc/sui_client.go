@@ -18,6 +18,7 @@ import (
 	"github.com/block-vision/sui-go-sdk/sui"
 	"github.com/block-vision/sui-go-sdk/transaction"
 	"github.com/ethereum/go-ethereum/common/hexutil"
+	"github.com/mr-tron/base58"
 	"github.com/zeromicro/go-zero/core/logc"
 	"golang.org/x/crypto/blake2b"
 )
@@ -387,6 +388,7 @@ func (s *SuiClient) BuildRawTx(ctx context.Context, txParam types.TransactionDTO
 		return "", err
 	}
 	if gasCoin == nil {
+		logc.Errorf(ctx, "Get nil gasCoin, owner: %v, coinType: %v, minBal: %v", from, SuiNativeTokenCoinType, totalAmount)
 		return "", errs.ErrInsufficientBalance
 	}
 	gasRef, err := s.coin2ObjectRef(gasCoin)
@@ -476,24 +478,51 @@ func (s *SuiClient) FindOneCointByMinBal(ctx context.Context, from string, coinT
 }
 
 // BuildSignedRawTx implements IChainRpcClient.
-func (s *SuiClient) BuildSignedRawTx(ctx context.Context, rawTx string, sig string) (txWithSig string, txHash string, err error) {
-	// from := ""
-
-	tx, err := s.client.SuiExecuteTransactionBlock(ctx, models.SuiExecuteTransactionBlockRequest{
-
+func (s *SuiClient) BuildSignedRawTx(ctx context.Context, rawTx string, sig []string) (txWithSig interface{}, txHash string, err error) {
+	req := models.SuiExecuteTransactionBlockRequest{
 		TxBytes:   rawTx,
-		Signature: []string{sig},
-	})
-	if err != nil {
-		logc.Errorf(ctx, "SuiExecuteTransactionBlock err: %v", err)
-		return "", "", err
+		Signature: sig,
+		Options: models.SuiTransactionBlockOptions{
+			ShowInput:          true,
+			ShowRawInput:       true,
+			ShowEffects:        true,
+			ShowEvents:         true,
+			ShowObjectChanges:  true,
+			ShowBalanceChanges: true,
+		},
+		RequestType: "WaitForLocalExecution",
 	}
-	return "", tx.Digest, nil
+	return req, "", nil
 }
 
 // SendTransaction implements IChainRpcClient.
-func (s *SuiClient) SendTransaction(ctx context.Context, rawTxWithSig string) (string, error) {
-	return "", nil
+func (s *SuiClient) SendTransaction(ctx context.Context, rawTxWithSig string, sig []string) (string, error) {
+	req := models.SuiExecuteTransactionBlockRequest{
+		TxBytes:   rawTxWithSig,
+		Signature: sig,
+		Options: models.SuiTransactionBlockOptions{
+			ShowInput:          true,
+			ShowRawInput:       true,
+			ShowEffects:        true,
+			ShowEvents:         true,
+			ShowObjectChanges:  true,
+			ShowBalanceChanges: true,
+		},
+		RequestType: "WaitForLocalExecution",
+	}
+	logc.Infof(ctx, "SuiExecuteTransactionBlock req: %v", req)
+	resp, err := s.client.SuiExecuteTransactionBlock(ctx, req)
+	if err != nil {
+		logc.Errorf(ctx, "SuiExecuteTransactionBlock err: %v", err)
+		return "", err
+	}
+	logc.Infof(ctx, "SuiExecuteTransactionBlock resp: %v", resp)
+	return resp.Digest, nil
+}
+
+func (s *SuiClient) SuiDigest(txBytes []byte) (string, error) {
+	hash := blake2b.Sum256(txBytes)
+	return base58.Encode(hash[:]), nil
 }
 
 // EncodePublicKeyToAddress implements IChainRpcClient.
