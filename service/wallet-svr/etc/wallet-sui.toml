@@ -1,0 +1,35 @@
+Name = "wallet.rpc"
+ListenOn = "0.0.0.0:8080"
+
+
+# [Etcd]
+# Hosts = [ "127.0.0.1:2379" ]
+# Key = "wallet.rpc"
+
+[SigSvrRpcClientConf]
+Endpoints = ["0.0.0.0:8081"]
+
+[Database]
+# DSN = "root:123456@tcp(127.0.0.1:3306)/wallet?charset=utf8mb4&parseTime=True&loc=Local"
+DSN = "host=localhost user=postgres password=postgres dbname=wallet_sui port=5432 sslmode=disable TimeZone=Asia/Shanghai"
+
+[Chain]
+ChainRpcUrls = ["http://127.0.0.1:9000"]
+ChainName = "sui"
+
+
+[Business]
+CollectWalletAddresses         = [""]
+WithdrawWalletAddresses        = [""]
+FeeWalletAddresses =[""]
+ColdWalletAddresses =[""]
+CollectNativeTokenRemainAmount = "1000000000000000000"
+MinNativeTokenAmountForFee = "1000000000000000000"
+ScanTaskIntervalSeconds = 5
+CollectTaskIntervalSeconds   = 30
+AllocateTaskIntervalSeconds  = 30
+DepositFeeTaskIntervalSeconds = 30
+HotToColdTaskIntervalSeconds = 30
+# 配置0方便调试
+Confirmations                = 0
+

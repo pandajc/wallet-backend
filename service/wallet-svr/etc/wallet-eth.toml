@@ -15,7 +15,7 @@ DSN = "host=localhost user=postgres password=postgres dbname=wallet_eth port=543
 
 [Chain]
 ChainRpcUrls = ["http://127.0.0.1:8545"]
-ChainID = 0
+ChainID = 1
 ChainName = "ethereum"
 
 
