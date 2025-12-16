@@ -2,16 +2,24 @@ package chainrpc
 
 import (
 	"context"
+	"encoding/hex"
 	"fmt"
 	"math/big"
 	"strconv"
 	"strings"
+	"wallet-backend/internal/errs"
 	"wallet-backend/service/wallet-svr/internal/svc"
 	"wallet-backend/service/wallet-svr/internal/types"
 
+	"github.com/block-vision/sui-go-sdk/common/keypair"
 	"github.com/block-vision/sui-go-sdk/models"
+	"github.com/block-vision/sui-go-sdk/mystenbcs"
+	"github.com/block-vision/sui-go-sdk/signer"
 	"github.com/block-vision/sui-go-sdk/sui"
+	"github.com/block-vision/sui-go-sdk/transaction"
+	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/zeromicro/go-zero/core/logc"
+	"golang.org/x/crypto/blake2b"
 )
 
 type SuiClient struct {
@@ -308,14 +316,179 @@ func (s *SuiClient) GetGasLimit(ctx context.Context, tokenAddress string) (uint6
 	return 0, nil
 }
 
+func (s *SuiClient) GetCoinsByCondition(ctx context.Context, owner, coinType string,
+	maxCount uint64, filterFunc func(coin models.CoinData) bool) ([]*models.CoinData, error) {
+	limit := maxCount
+	maxLimitForReq := uint64(20)
+	if maxCount > maxLimitForReq {
+		limit = maxLimitForReq
+	}
+	count := uint64(0)
+	var nextCursor interface{}
+	var coins []*models.CoinData
+	for count < maxCount {
+		resp, err := s.client.SuiXGetCoins(ctx, models.SuiXGetCoinsRequest{
+			Owner:    owner,
+			CoinType: coinType,
+			Limit:    limit,
+			Cursor:   nextCursor,
+		})
+		if err != nil {
+			logc.Errorf(ctx, "SuiXGetCoins err: %v", err)
+			return nil, err
+		}
+		for _, coin := range resp.Data {
+			if filterFunc != nil && filterFunc(coin) {
+				coins = append(coins, &coin)
+				count++
+			}
+		}
+		if !resp.HasNextPage {
+			break
+		}
+		nextCursor = resp.NextCursor
+	}
+
+	return coins, nil
+}
+
+func (s *SuiClient) coin2ObjectRef(coin *models.CoinData) (*transaction.SuiObjectRef, error) {
+	objRef, err := transaction.NewSuiObjectRef(
+		models.SuiAddress(coin.CoinObjectId),
+		coin.Version,
+		models.ObjectDigest(coin.Digest))
+	if err != nil {
+		return nil, err
+	}
+	return objRef, nil
+}
+
 // BuildRawTx implements IChainRpcClient.
 func (s *SuiClient) BuildRawTx(ctx context.Context, txParam types.TransactionDTO) (rawTx string, err error) {
-	return "", nil
+
+	var (
+		from          = txParam.FromAddress
+		to            = txParam.ToAddress
+		amount        = txParam.Amount
+		coinType      = s.tokenAddress2CoinType(txParam.TokenAddress)
+		isNativeToken = s.IsNativeToken(txParam.TokenAddress)
+		tx            = transaction.NewTransaction()
+		gasAmount     = big.NewInt(1000_000_000)
+		totalAmount   = amount
+	)
+
+	tx.SetSender(models.SuiAddress(from))
+	if isNativeToken {
+		totalAmount = big.NewInt(0).Add(amount, gasAmount)
+	}
+	gasCoin, err := s.FindOneCointByMinBal(ctx, from, SuiNativeTokenCoinType, totalAmount)
+	if err != nil {
+		logc.Errorf(ctx, "FindOneCointByMinBal err: %v", err)
+		return "", err
+	}
+	if gasCoin == nil {
+		return "", errs.ErrInsufficientBalance
+	}
+	gasRef, err := s.coin2ObjectRef(gasCoin)
+	if err != nil {
+		logc.Errorf(ctx, "coin2ObjectRef err: %v", err)
+		return "", err
+	}
+
+	gasPrice, err := s.client.SuiXGetReferenceGasPrice(ctx)
+	if err != nil {
+		logc.Errorf(ctx, "SuiXGetReferenceGasPrice err: %v", err)
+		return "", err
+	}
+	tx.SetGasPrice(gasPrice)
+	tx.SetGasPayment([]transaction.SuiObjectRef{*gasRef})
+	tx.SetGasBudgetIfNotSet(50000000)
+	tx.SetGasOwner(models.SuiAddress(from))
+
+	if isNativeToken {
+		coin := tx.SplitCoins(transaction.Argument{
+			GasCoin: tx.Gas(),
+		}, []transaction.Argument{
+			tx.Pure(amount.Uint64()),
+		})
+		tx.TransferObjects(
+			[]transaction.Argument{coin},
+			tx.Pure(to),
+		)
+	} else {
+		enoughCoint, err := s.FindOneCointByMinBal(ctx, from, coinType, amount)
+		if err != nil {
+			logc.Errorf(ctx, "FindOneCointByMinBal err: %v", err)
+			return "", err
+		}
+		coinRef, err := s.coin2ObjectRef(enoughCoint)
+		if err != nil {
+			logc.Errorf(ctx, "coin2ObjectRef err: %v", err)
+			return "", err
+		}
+		obj := tx.Object(
+			transaction.CallArg{
+				Object: &transaction.ObjectArg{
+					ImmOrOwnedObject: coinRef,
+				},
+			},
+		)
+		splitedCoin := tx.SplitCoins(
+			obj,
+			[]transaction.Argument{
+				tx.Pure(amount.Uint64()),
+			})
+		tx.TransferObjects(
+			[]transaction.Argument{splitedCoin},
+			tx.Pure(to),
+		)
+	}
+
+	bcsEncodedMsg, err := tx.Data.Marshal()
+	if err != nil {
+		logc.Errorf(ctx, "Marshal err: %v", err)
+		return "", err
+	}
+	bcsBase64 := mystenbcs.ToBase64(bcsEncodedMsg)
+	logc.Infof(ctx, "bcsBase64: %v", bcsBase64)
+
+	return bcsBase64, nil
+}
+
+func (s *SuiClient) FindOneCointByMinBal(ctx context.Context, from string, coinType string, amount *big.Int) (
+	*models.CoinData, error) {
+	coins, err := s.GetCoinsByCondition(ctx, from, coinType, 1, func(coin models.CoinData) bool {
+		balance, ok := big.NewInt(0).SetString(coin.Balance, 10)
+		if !ok {
+			logc.Errorf(ctx, "Convert bigInt failed, balance %v ", coin.Balance)
+			return false
+		}
+		return balance.Cmp(amount) >= 0
+	})
+	if err != nil {
+		logc.Errorf(ctx, "GetCoinsByCondition err: %v", err)
+		return nil, err
+	}
+	if len(coins) == 0 {
+		return nil, nil
+	}
+	return coins[0], nil
 }
 
 // BuildSignedRawTx implements IChainRpcClient.
 func (s *SuiClient) BuildSignedRawTx(ctx context.Context, rawTx string, sig string) (txWithSig string, txHash string, err error) {
-	return "", "", nil
+	// from := ""
+
+	tx, err := s.client.SuiExecuteTransactionBlock(ctx, models.SuiExecuteTransactionBlockRequest{
+
+		TxBytes:   rawTx,
+		Signature: []string{sig},
+	})
+	if err != nil {
+		logc.Errorf(ctx, "SuiExecuteTransactionBlock err: %v", err)
+		return "", "", err
+	}
+	return "", tx.Digest, nil
 }
 
 // SendTransaction implements IChainRpcClient.
@@ -325,7 +498,16 @@ func (s *SuiClient) SendTransaction(ctx context.Context, rawTxWithSig string) (s
 
 // EncodePublicKeyToAddress implements IChainRpcClient.
 func (s *SuiClient) EncodePublicKeyToAddress(ctx context.Context, publicKey string) (string, error) {
-	return "", nil
+	publicKeyBytes, err := hexutil.Decode(publicKey)
+	if err != nil {
+		logc.Errorf(ctx, "Decode publicKey %v failed: %v", publicKey, err)
+		return "", err
+	}
+	tmp := []byte{byte(keypair.Ed25519Flag)}
+	tmp = append(tmp, publicKeyBytes...)
+	addrBytes := blake2b.Sum256(tmp)
+	addr := "0x" + hex.EncodeToString(addrBytes[:])[:signer.AddressLength]
+	return addr, nil
 }
 
 // GetAccountNextNonce implements IChainRpcClient.

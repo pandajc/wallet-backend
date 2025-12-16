@@ -39,6 +39,8 @@ func (s *SignLogic) getStrategy(algorithm, chainName string) (SignStrategy, erro
 		return &ECDSAEthStrategy{}, nil
 	case "ED25519-SOLANA":
 		return &Ed25519SolanaStrategy{}, nil
+	case "ED25519-SUI":
+		return &Ed25519SuiStrategy{}, nil
 	default:
 		return nil, fmt.Errorf("unsupported algorithm: %s, chainName: %s", algorithm, chainName)
 	}

@@ -23,7 +23,7 @@ var client *rpc.Client
 var wsClient *ws.Client
 
 // init client and wsClient
-func init() {
+func setup() {
 	client = rpc.New(rpc.LocalNet_RPC)
 	var err error
 	wsClient, err = ws.Connect(context.Background(), rpc.LocalNet_WS)
@@ -33,7 +33,7 @@ func init() {
 }
 
 func TestSolanaBasic(t *testing.T) {
-
+	setup()
 	var (
 		accountInitBal  uint64 = 2000000000
 		account2InitBal uint64 = 1000000000
@@ -122,6 +122,7 @@ func TestSolanaBasic(t *testing.T) {
 }
 
 func TestSPLToken(t *testing.T) {
+	setup()
 	ctx := context.Background()
 	accounts, err := newAccountsAndAirdrop(ctx, 9000000000, 9000000000)
 	if err != nil {
