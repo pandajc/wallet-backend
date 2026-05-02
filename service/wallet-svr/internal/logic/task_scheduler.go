@@ -37,7 +37,7 @@ func NewTaskScheduler(ctx context.Context, interval time.Duration, maxWaitSize i
 	logc.Infof(ctx, "Cron job %s added with ID: %d, spec: %s", ts.taskName, entryID, spec)
 	if err != nil {
 		msg := fmt.Sprintf("Failed to add cron job %s, err: %v", ts.taskName, err)
-		logc.Errorf(ctx, msg)
+		logc.Error(ctx, msg)
 		panic(msg)
 	}
 	return ts

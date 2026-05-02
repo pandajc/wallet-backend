@@ -14,6 +14,7 @@ import (
 	"wallet-backend/service/wallet-svr/internal/svc"
 	"wallet-backend/service/wallet-svr/internal/types"
 
+	"github.com/avast/retry-go"
 	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/logc"
 	"gorm.io/gorm"
@@ -35,8 +36,9 @@ type ChainScannerLogic struct {
 	internalLogic    IInternalLogic
 	logicAdaptor     ILogicAdaptor
 
-	blockTxQueue   IQueue[*BlockTxFromChan]
-	persistTxQueue IQueue[*UpdateTxParams]
+	blockTxQueue          IQueue[*BlockTxFromChan]
+	persistTxQueue        IQueue[*UpdateTxParams]
+	persistTxDeadMsgQueue IQueue[*UpdateTxParams]
 }
 
 func NewChainScannerLogic(svcCtx *svc.ServiceContext,
@@ -85,7 +87,7 @@ func (d *ChainScannerLogic) StartScan(ctx context.Context) {
 
 	// 启动交易批处理协程（消费者）
 	go d.blockTxQueue.Consume(ctx, d.processBlockTxs)
-	go d.persistTxQueue.Consume(ctx, d.updateTx)
+	go d.persistTxQueue.Consume(ctx, d.updateTxWithRetry)
 	task := NewTaskScheduler(ctx, time.Duration(d.svcCtx.Config.Business.ScanTaskIntervalSeconds)*time.Second,
 		2, "ScanBlock", func(ctx context.Context) error { d.ScanTask(ctx); return nil })
 	task.StartTimerTask()
@@ -152,6 +154,7 @@ func (d *ChainScannerLogic) processBlockTxs(ctx context.Context, bt *BlockTxFrom
 		from := tx.From
 		to := tx.To
 		tokenAddr := tx.TokenAddress
+		// todo 布隆
 		fromAddressTab, toAddressTab, err := d.GetFromAndToAddressTab(ctx, from, to)
 		if err != nil {
 			logc.Errorf(ctx, "GetFromAndToAddressTab err: %v, from address: %v, to address: %v", err, from, to)
@@ -220,6 +223,23 @@ type UpdateTxParams struct {
 	Tx        *types.Transaction
 	Confirmed *types.TransactionConfirmed
 	TxType    constants.TransactionType
+}
+
+func (d *ChainScannerLogic) updateTxWithRetry(ctx context.Context, params *UpdateTxParams) error {
+	err := retry.Do(
+		func() error {
+			return d.updateTx(ctx, params)
+		},
+		// 指数退避：1s, 2s, 4s
+		retry.DelayType(retry.BackOffDelay),
+		retry.Attempts(4),
+		retry.Delay(time.Second),
+		retry.MaxJitter(time.Second*2),
+		retry.OnRetry(func(n uint, err error) {
+			logc.Infof(ctx, "retry %d times, err: %v", n, err)
+		}),
+	)
+	return err
 }
 
 func (d *ChainScannerLogic) updateTx(ctx context.Context, params *UpdateTxParams) error {

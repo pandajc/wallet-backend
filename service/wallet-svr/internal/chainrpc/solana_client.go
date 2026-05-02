@@ -13,12 +13,11 @@ import (
 	ag_binary "github.com/gagliardetto/binary"
 	token_metadata "github.com/gagliardetto/metaplex-go/clients/token-metadata"
 	"github.com/gagliardetto/solana-go"
+	associatedtokenaccount "github.com/gagliardetto/solana-go/programs/associated-token-account"
 	"github.com/gagliardetto/solana-go/programs/system"
 
 	soltoken "github.com/gagliardetto/solana-go/programs/token"
 
-	"github.com/donutnomad/solana-web3/web3"
-	"github.com/donutnomad/solana-web3/web3kit"
 	"github.com/gagliardetto/solana-go/rpc"
 	"github.com/zeromicro/go-zero/core/logc"
 )
@@ -215,7 +214,6 @@ func (s *SolanaClient) GetBalance(ctx context.Context, address, tokenAddress str
 }
 
 func (s *SolanaClient) GetFeeInfo(ctx context.Context) (*types.FeeInfo, error) {
-	// Solana不使用gas price概念
 	return nil, nil
 }
 
@@ -236,17 +234,47 @@ func (s *SolanaClient) BuildRawTx(ctx context.Context, txParam types.Transaction
 		return "", err
 	}
 	var instruction solana.Instruction
-	var payer solana.PublicKey
-
+	var payer solana.PublicKey = fromKey
+	var instructions []solana.Instruction
 	if len(txParam.TokenAddress) > 0 {
-		// spl token transfer
-		ownerKey, err := solana.PublicKeyFromBase58(txParam.OwnerAddress)
+		// 解析 token mint 地址
+		mintKey, err := solana.PublicKeyFromBase58(txParam.TokenAddress)
 		if err != nil {
-			logc.Errorf(ctx, "BuildRawTx PublicKeyFromBase58 failed, ownerAddress: %v, err: %v", txParam.OwnerAddress, err)
+			logc.Errorf(ctx, "BuildRawTx PublicKeyFromBase58 failed, tokenAddress: %v, err: %v", txParam.TokenAddress, err)
 			return "", err
 		}
-		payer = ownerKey
-		instruction = soltoken.NewTransferInstruction(txParam.Amount.Uint64(), fromKey, toKey, ownerKey, nil).Build()
+
+		// 计算接收方 ATA 地址
+		toATA, _, err := solana.FindAssociatedTokenAddress(toKey, mintKey)
+		if err != nil {
+			logc.Errorf(ctx, "BuildRawTx FindAssociatedTokenAddress failed, toAddress: %v, tokenAddress: %v, err: %v",
+				txParam.ToAddress, txParam.TokenAddress, err)
+			return "", err
+		}
+		// 发送方ata
+		fromATA, _, err := solana.FindAssociatedTokenAddress(fromKey, mintKey)
+		if err != nil {
+			logc.Errorf(ctx, "BuildRawTx FindAssociatedTokenAddress failed, fromAddress: %v, tokenAddress: %v, err: %v",
+				txParam.FromAddress, txParam.TokenAddress, err)
+			return "", err
+		}
+
+		createATAIdempotentInst := associatedtokenaccount.NewCreateIdempotentInstruction(
+			payer,
+			toKey,
+			mintKey,
+		).Build()
+		instructions = append(instructions, createATAIdempotentInst)
+
+		transferInstr := soltoken.NewTransferInstruction(
+			txParam.Amount.Uint64(),
+			fromATA,
+			toATA,
+			payer,
+			nil,
+		).Build()
+		instructions = append(instructions, transferInstr)
+
 	} else {
 		// native token transfer
 		payer = fromKey
@@ -255,10 +283,11 @@ func (s *SolanaClient) BuildRawTx(ctx context.Context, txParam types.Transaction
 			fromKey,
 			toKey,
 		).Build()
+		instructions = append(instructions, instruction)
 	}
 
 	tx, err := solana.NewTransaction(
-		[]solana.Instruction{instruction},
+		instructions,
 		recentBlockHash.Value.Blockhash,
 		solana.TransactionPayer(payer),
 	)
@@ -423,19 +452,20 @@ func (s *SolanaClient) GetTokenInfo2(ctx context.Context, tokenAddress string) (
 }
 
 func (s *SolanaClient) GetTokenMetadataByWeb3Kit(ctx context.Context, mintAccountKey solana.PublicKey) (name, symbol, uri string, err error) {
-	web3Conn, err := web3.NewConnection(s.svcCtx.Config.Chain.ChainRpcUrls[0], &web3.ConnectionConfig{
-		Commitment: &web3.CommitmentFinalized,
-	})
-	if err != nil {
-		logc.Errorf(ctx, "GetTokenMetadataByWeb3Kit call NewConnection failed, err: %v", err)
-		return
-	}
-	name, symbol, uri, err = web3kit.Token.GetTokenName(ctx, web3Conn, web3.PublicKey(mintAccountKey), &web3.CommitmentFinalized)
-	if err != nil {
-		logc.Errorf(ctx, "GetTokenMetadataByWeb3Kit call GetTokenName failed, err: %v", err)
-		return
-	}
-	return name, symbol, uri, nil
+	// web3Conn, err := web3.NewConnection(s.svcCtx.Config.Chain.ChainRpcUrls[0], &web3.ConnectionConfig{
+	// 	Commitment: &web3.CommitmentFinalized,
+	// })
+	// if err != nil {
+	// 	logc.Errorf(ctx, "GetTokenMetadataByWeb3Kit call NewConnection failed, err: %v", err)
+	// 	return
+	// }
+	// name, symbol, uri, err = web3kit.Token.GetTokenName(ctx, web3Conn, web3.PublicKey(mintAccountKey), &web3.CommitmentFinalized)
+	// if err != nil {
+	// 	logc.Errorf(ctx, "GetTokenMetadataByWeb3Kit call GetTokenName failed, err: %v", err)
+	// 	return
+	// }
+	// return name, symbol, uri, nil
+	return "", "", "", nil
 }
 
 func (s *SolanaClient) GetTokenMintMetadata(ctx context.Context, mintAccountKey solana.PublicKey) (*token_metadata.Metadata, error) {
