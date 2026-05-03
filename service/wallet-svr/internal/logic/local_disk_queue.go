@@ -21,6 +21,7 @@ func NewLocalDiskQueue[T any](qName string) (IQueue[T], error) {
 	if err := os.MkdirAll(Q_DIR_PREFIX, 0755); err != nil {
 		return nil, err
 	}
+	// 仅在本地环境使用，设置为1方便调试
 	segmentSize := 1
 
 	// 构造函数：用于创建新对象以便 gob 解码

@@ -5,13 +5,15 @@ go 1.25.9
 // toolchain go1.25.9
 
 require (
+	github.com/avast/retry-go v2.7.0+incompatible
+	github.com/bits-and-blooms/bloom/v3 v3.7.1
 	github.com/block-vision/sui-go-sdk v1.1.2
 	github.com/btcsuite/btcutil v1.0.2
 	github.com/ethereum/go-ethereum v1.14.12
 	github.com/gagliardetto/binary v0.8.0
 	github.com/gagliardetto/metaplex-go v0.2.1
-	github.com/google/wire v0.7.0
 	github.com/joncrlsn/dque v0.0.0-20241024143830-7723fd131a64
+	github.com/mazrean/kessoku v1.1.0
 	github.com/mr-tron/base58 v1.3.0
 	github.com/patrickmn/go-cache v2.1.0+incompatible
 	github.com/robfig/cron/v3 v3.0.1
@@ -28,9 +30,8 @@ require (
 )
 
 require (
-	github.com/avast/retry-go v2.7.0+incompatible // indirect
+	github.com/alecthomas/kong v1.13.0 // indirect
 	github.com/benbjohnson/clock v1.3.5 // indirect
-	github.com/bits-and-blooms/bloom/v3 v3.7.1 // indirect
 	github.com/blendle/zapdriver v1.3.1 // indirect
 	github.com/buger/jsonparser v1.1.2 // indirect
 	github.com/cosmos/go-bip39 v1.0.0 // indirect
@@ -95,7 +96,7 @@ require (
 	github.com/google/gnostic-models v0.6.8 // indirect
 	github.com/google/go-cmp v0.7.0 // indirect
 	github.com/google/gofuzz v1.2.0 // indirect
-	github.com/google/uuid v1.6.0 // indirect
+	github.com/google/uuid v1.6.0
 	github.com/gorilla/websocket v1.5.3 // indirect
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.20.0 // indirect
 	github.com/holiman/uint256 v1.3.1 // indirect
@@ -176,3 +177,5 @@ require (
 	sigs.k8s.io/structured-merge-diff/v4 v4.4.1 // indirect
 	sigs.k8s.io/yaml v1.3.0 // indirect
 )
+
+tool github.com/mazrean/kessoku/cmd/kessoku

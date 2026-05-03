@@ -37,5 +37,6 @@ type Business struct {
 	DepositFeeTaskIntervalSeconds int64
 	HotToColdTaskIntervalSeconds  int64
 	// 区块确认数
-	Confirmations int
+	Confirmations  int
+	UseBloomFilter bool
 }

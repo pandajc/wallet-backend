@@ -6,7 +6,7 @@ import (
 	"fmt"
 
 	"wallet-backend/service/wallet-svr/internal/config"
-	"wallet-backend/service/wallet-svr/internal/wireinject"
+	"wallet-backend/service/wallet-svr/internal/kessokuinject"
 	"wallet-backend/service/wallet-svr/pb/walletsvr"
 
 	"github.com/zeromicro/go-zero/core/conf"
@@ -29,8 +29,7 @@ func main() {
 	var logConf logc.LogConf
 	logc.MustSetup(logConf)
 	ctx := context.Background()
-	app := wireinject.InitApp(ctx, c)
-
+	app := kessokuinject.InitializeApp(c, ctx)
 	s := zrpc.MustNewServer(c.RpcServerConf, func(grpcServer *grpc.Server) {
 
 		walletsvr.RegisterWalletServiceServer(grpcServer, app.WalletServiceServer)

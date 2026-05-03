@@ -35,6 +35,7 @@ type ChainScannerLogic struct {
 	tokenLogic       ITokenLogic
 	internalLogic    IInternalLogic
 	logicAdaptor     ILogicAdaptor
+	bloomFilterMgr   IBloomFilterMgr
 
 	blockTxQueue          IQueue[*BlockTxFromChan]
 	persistTxQueue        IQueue[*UpdateTxParams]
@@ -50,7 +51,7 @@ func NewChainScannerLogic(svcCtx *svc.ServiceContext,
 	tokenLogic ITokenLogic,
 	internalLogic IInternalLogic,
 	logicAdaptor ILogicAdaptor,
-
+	bloomFilterMgr IBloomFilterMgr,
 ) IChainScannerLogic {
 
 	return &ChainScannerLogic{
@@ -63,6 +64,7 @@ func NewChainScannerLogic(svcCtx *svc.ServiceContext,
 		tokenLogic:       tokenLogic,
 		internalLogic:    internalLogic,
 		logicAdaptor:     logicAdaptor,
+		bloomFilterMgr:   bloomFilterMgr,
 
 		blockTxQueue:   NewLocalQueue[*BlockTxFromChan](100),
 		persistTxQueue: NewLocalQueue[*UpdateTxParams](100),
@@ -84,7 +86,9 @@ func (d *ChainScannerLogic) StartInternalTasks(ctx context.Context) {
 
 func (d *ChainScannerLogic) StartScan(ctx context.Context) {
 	logc.Infof(ctx, "ChainScannerLogic start")
-
+	if d.svcCtx.Config.Business.UseBloomFilter {
+		d.bloomFilterMgr.InitBloomFilter(ctx)
+	}
 	// 启动交易批处理协程（消费者）
 	go d.blockTxQueue.Consume(ctx, d.processBlockTxs)
 	go d.persistTxQueue.Consume(ctx, d.updateTxWithRetry)
@@ -341,18 +345,44 @@ func (d *ChainScannerLogic) updateTx(ctx context.Context, params *UpdateTxParams
 }
 
 func (d *ChainScannerLogic) GetFromAndToAddressTab(ctx context.Context, from string, to string) (*model.AddressTab, *model.AddressTab, error) {
-	fromAddressTab, err := d.addressLogic.GetByAddress(ctx, from)
+	fromAddressTab, err := d.getAddressTabWithBloomFilter(ctx, from)
 	if err != nil {
-		logc.Errorf(ctx, "GetByAddress err: %v, from address: %v", err, from)
+		logc.Errorf(ctx, "getAddressTabWithBloomFilter err: %v, from address: %v", err, from)
 		return nil, nil, err
 	}
-	toAddressTab, err := d.addressLogic.GetByAddress(ctx, to)
+	toAddressTab, err := d.getAddressTabWithBloomFilter(ctx, to)
 	if err != nil {
-		logc.Errorf(ctx, "GetByAddress err: %v, to address: %v", err, to)
+		logc.Errorf(ctx, "getAddressTabWithBloomFilter err: %v, to address: %v", err, to)
 		return nil, nil, err
 	}
 	return fromAddressTab, toAddressTab, nil
 
+}
+
+func (d *ChainScannerLogic) getAddressTabWithBloomFilter(ctx context.Context, addr string) (*model.AddressTab, error) {
+	if !d.svcCtx.Config.Business.UseBloomFilter {
+		return d.addressLogic.GetByAddress(ctx, addr)
+	}
+	isInSystem, err := d.bloomFilterMgr.Test(ctx, addr)
+	if err != nil {
+		logc.Errorf(ctx, "bloom filter mgr err: %v, preparing query from db", err)
+	} else {
+		// true 需要查db确认是否存在，false 肯定不存在
+		if !isInSystem {
+			logc.Debugf(ctx, "address %v not in bloom filter, return nil", addr)
+			return nil, nil
+		}
+	}
+
+	logc.Debugf(ctx, "bloom filter test address %v true, query from db", addr)
+	addressTab, err := d.addressLogic.GetByAddress(ctx, addr)
+	if err != nil {
+		return nil, err
+	}
+	if addressTab == nil {
+		logc.Debugf(ctx, "address %v not in db, bloom filter false positive, return nil", addr)
+	}
+	return addressTab, nil
 }
 
 func (d *ChainScannerLogic) DeterminTxType(fromAddressTab, toAddressTab *model.AddressTab) constants.TransactionType {

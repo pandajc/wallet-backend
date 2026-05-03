@@ -32,4 +32,4 @@ DepositFeeTaskIntervalSeconds = 30
 HotToColdTaskIntervalSeconds = 30
 # 配置0方便调试
 Confirmations                = 0
-
+UseBloomFilter               = true

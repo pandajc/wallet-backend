@@ -22,6 +22,7 @@ type IAddressLogic interface {
 	UpdateFeeDepositStatus(ctx context.Context, addr string, status constants.FeeDepositStatus) error
 	BatchUpdateFeeDepositStatus(ctx context.Context, addrs []string, status constants.FeeDepositStatus) error
 	ListByFeeDepositStatuses(ctx context.Context, statuses []constants.FeeDepositStatus, offset int, limit int) ([]*model.AddressTab, error)
+	PageList(ctx context.Context, offset, pageSize int) ([]*model.AddressTab, error)
 	ApplyAccounts(ctx context.Context, count int) ([]*walletsvr.ApplyAccountsResp_Account, error)
 }
 
@@ -91,6 +92,15 @@ func (l *AddressLogic) ListByFeeDepositStatuses(ctx context.Context, statuses []
 		statusStrings[i] = status.String()
 	}
 	addressTabs, err := tab.WithContext(ctx).Where(tab.FeeDepositStatus.In(statusStrings...)).Offset(offset).Limit(limit).Find()
+	if err != nil {
+		return nil, err
+	}
+	return addressTabs, nil
+}
+
+func (l *AddressLogic) PageList(ctx context.Context, offset, pageSize int) ([]*model.AddressTab, error) {
+	tab := query.AddressTab
+	addressTabs, err := tab.WithContext(ctx).Order(tab.ID.Desc()).Offset(offset).Limit(pageSize).Find()
 	if err != nil {
 		return nil, err
 	}
