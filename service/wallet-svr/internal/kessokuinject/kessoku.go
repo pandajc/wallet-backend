@@ -26,6 +26,7 @@ var AllSet = kessoku.Set(
 	kessoku.Provide(logic.NewTokenLogic),
 	kessoku.Provide(logic.NewATALogic),
 	kessoku.Provide(logic.NewLogicAdaptor),
+	kessoku.Provide(logic.NewAccountLogic),
 )
 var _ = kessoku.Inject[*App](
 	"InitializeApp",

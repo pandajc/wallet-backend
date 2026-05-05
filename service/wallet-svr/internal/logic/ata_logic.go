@@ -4,10 +4,8 @@ import (
 	"context"
 	"errors"
 
-	"wallet-backend/internal/errs"
 	"wallet-backend/service/wallet-svr/dao/model"
 	"wallet-backend/service/wallet-svr/dao/query"
-	"wallet-backend/service/wallet-svr/internal/chainrpc"
 	"wallet-backend/service/wallet-svr/internal/svc"
 
 	"github.com/zeromicro/go-zero/core/logc"
@@ -16,20 +14,17 @@ import (
 
 type IATALogic interface {
 	GetByATA(ctx context.Context, ata string) (*model.AtaTab, error)
-	InsertATA(ctx context.Context, address, tokenAddress string) error
+	BatchCreate(ctx context.Context, ataTabs []*model.AtaTab, batchSize int, db *gorm.DB) error
+	PageList(ctx context.Context, offset, pageSize int) ([]*model.AtaTab, error)
 }
 
 type ATALogic struct {
-	serviceContext *svc.ServiceContext
-	chainRpcClient chainrpc.IChainRpcClient
-	AddressLogic   IAddressLogic
+	svcCtx *svc.ServiceContext
 }
 
-func NewATALogic(serviceContext *svc.ServiceContext, chainRpcClient chainrpc.IChainRpcClient, addressLogic IAddressLogic) IATALogic {
+func NewATALogic(serviceContext *svc.ServiceContext) IATALogic {
 	return &ATALogic{
-		serviceContext: serviceContext,
-		chainRpcClient: chainRpcClient,
-		AddressLogic:   addressLogic,
+		svcCtx: serviceContext,
 	}
 }
 
@@ -44,32 +39,6 @@ func (a *ATALogic) GetByATA(ctx context.Context, ata string) (*model.AtaTab, err
 	return ataTab, nil
 }
 
-func (a *ATALogic) InsertATA(ctx context.Context, address, tokenAddress string) error {
-	addressTab, err := a.AddressLogic.GetByAddress(ctx, address)
-	if err != nil {
-		logc.Errorf(ctx, "GetByAddress err: %v", err)
-		return err
-	}
-	if addressTab == nil {
-		return errs.NewParamErr("address not exists")
-	}
-	ata, err := a.chainRpcClient.FindAtaByWalletAndTokenAddress(ctx, address, tokenAddress)
-	if err != nil {
-		logc.Errorf(ctx, "FindAtaByWalletAndTokenAddress err: %v", err)
-		return err
-	}
-	err = query.AtaTab.WithContext(ctx).Create(&model.AtaTab{
-		Ata:          ata,
-		TokenAddress: tokenAddress,
-		Address:      address,
-	})
-	if err != nil {
-		return err
-	}
-	return nil
-}
-
-// 根据钱包地址和token地址获取ATA地址
 func (a *ATALogic) GetAtaByAddressAndTokenAddress(ctx context.Context, address, tokenAddress string) (string, error) {
 	ataTab, err := query.AtaTab.WithContext(ctx).Where(query.AtaTab.Address.Eq(address),
 		query.AtaTab.TokenAddress.Eq(tokenAddress)).First()
@@ -80,4 +49,32 @@ func (a *ATALogic) GetAtaByAddressAndTokenAddress(ctx context.Context, address, 
 		return "", err
 	}
 	return ataTab.Ata, nil
+}
+
+func (a *ATALogic) BatchCreate(ctx context.Context, ataTabs []*model.AtaTab, batchSize int, db *gorm.DB) error {
+	if len(ataTabs) == 0 {
+		return nil
+	}
+	if db == nil {
+		db = a.svcCtx.DB
+	}
+	tab := query.AtaTab
+	if db != nil {
+		tab = &query.Use(db).AtaTab
+	}
+	err := tab.WithContext(ctx).CreateInBatches(ataTabs, batchSize)
+	if err != nil {
+		logc.Errorf(ctx, "BatchCreate ataTabs failed, err: %v", err)
+		return err
+	}
+	return nil
+}
+
+func (a *ATALogic) PageList(ctx context.Context, offset, pageSize int) ([]*model.AtaTab, error) {
+	tab := query.AtaTab
+	ataTabs, err := tab.WithContext(ctx).Order(tab.ID.Desc()).Offset(offset).Limit(pageSize).Find()
+	if err != nil {
+		return nil, err
+	}
+	return ataTabs, nil
 }

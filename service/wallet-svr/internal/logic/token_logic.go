@@ -22,17 +22,20 @@ type ITokenLogic interface {
 	GetTokenCollectThreshold(ctx context.Context, tokenAddress string) (decimal.Decimal, error)
 	AddToken(ctx context.Context, req *walletsvr.AddTokenReq) error
 	GetTokenByAddress(ctx context.Context, tokenAddress string) (*model.TokenTab, error)
+	ListAllToken(ctx context.Context) ([]*model.TokenTab, error)
 }
 
 type TokenLogic struct {
 	svcCtx      *svc.ServiceContext
 	chainClient chainrpc.IChainRpcClient
+	ataLogic    IATALogic
 }
 
-func NewTokenLogic(svcCtx *svc.ServiceContext, chainClient chainrpc.IChainRpcClient) ITokenLogic {
+func NewTokenLogic(svcCtx *svc.ServiceContext, chainClient chainrpc.IChainRpcClient, ataLogic IATALogic) ITokenLogic {
 	return &TokenLogic{
 		svcCtx:      svcCtx,
 		chainClient: chainClient,
+		ataLogic:    ataLogic,
 	}
 }
 
@@ -154,4 +157,9 @@ func (l *TokenLogic) queryToken(ctx context.Context, tokenAddress string) (*mode
 		return nil, err
 	}
 	return tokenTab, nil
+}
+
+// ListAllToken 查询所有token记录
+func (l *TokenLogic) ListAllToken(ctx context.Context) ([]*model.TokenTab, error) {
+	return query.TokenTab.WithContext(ctx).Find()
 }

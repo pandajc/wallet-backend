@@ -134,7 +134,7 @@ func (s *SolanaClient) GetTransactionsByBlockNum(ctx context.Context, blockNum *
 				}
 				amount = new(big.Int).SetUint64(*transferInst.Lamports)
 				accounts := transferInst.GetAccounts()
-				from, to, err = s.parseFromAndToFromAccountMetas(accounts)
+				from, to, err = s.parseFromAndToFromAccountMetas(accounts, 0, 1)
 				if err != nil {
 					logc.Errorf(ctx, "parseFromAndToFromAccountMetas failed, err: %v", err)
 					continue
@@ -148,19 +148,20 @@ func (s *SolanaClient) GetTransactionsByBlockNum(ctx context.Context, blockNum *
 						continue
 					}
 					amount = new(big.Int).SetUint64(*tokenTransferInst.Amount)
-					from, to, err = s.parseFromAndToFromAccountMetas(tokenTransferInst.GetAccounts())
+					from, to, err = s.parseFromAndToFromAccountMetas(tokenTransferInst.GetAccounts(), 0, 1)
 					if err != nil {
 						logc.Errorf(ctx, "parseFromAndToFromAccountMetas failed, err: %v", err)
 						continue
 					}
 				} else if decodedInst.TypeID == ag_binary.TypeIDFromUint32(uint32(soltoken.Instruction_TransferChecked), binary.LittleEndian) {
 					tokenTransferCheckedInst, ok := instImpl.(*soltoken.TransferChecked)
+
 					if !ok {
 						logc.Errorf(ctx, "decodedInst is not *soltoken.TransferChecked")
 						continue
 					}
 					amount = new(big.Int).SetUint64(*tokenTransferCheckedInst.Amount)
-					from, to, err = s.parseFromAndToFromAccountMetas(tokenTransferCheckedInst.GetAccounts())
+					from, to, err = s.parseFromAndToFromAccountMetas(tokenTransferCheckedInst.GetAccounts(), 0, 2)
 					if err != nil {
 						logc.Errorf(ctx, "parseFromAndToFromAccountMetas failed, err: %v", err)
 						continue
@@ -189,12 +190,12 @@ func (s *SolanaClient) GetTransactionsByBlockNum(ctx context.Context, blockNum *
 	return transactions, retBlock, nil
 }
 
-func (*SolanaClient) parseFromAndToFromAccountMetas(accounts []*solana.AccountMeta) (from, to string, err error) {
+func (*SolanaClient) parseFromAndToFromAccountMetas(accounts []*solana.AccountMeta, fromIdx, toIdx uint) (from, to string, err error) {
 	if len(accounts) < 2 {
 		return "", "", fmt.Errorf("transferInst accounts len < 2")
 	}
-	from = accounts[0].PublicKey.String()
-	to = accounts[1].PublicKey.String()
+	from = accounts[fromIdx].PublicKey.String()
+	to = accounts[toIdx].PublicKey.String()
 	return from, to, nil
 }
 

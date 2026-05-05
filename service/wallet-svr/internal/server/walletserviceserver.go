@@ -14,17 +14,17 @@ import (
 type WalletServiceServer struct {
 	svcCtx *svc.ServiceContext
 	walletsvr.UnimplementedWalletServiceServer
-	addressLogic     logic.IAddressLogic
+	accountLogic     logic.IAccountLogic
 	transactionLogic logic.ITransactionLogic
 	tokenLogic       logic.ITokenLogic
 	ataLogic         logic.IATALogic
 }
 
-func NewWalletServiceServer(svcCtx *svc.ServiceContext, addressLogic logic.IAddressLogic,
+func NewWalletServiceServer(svcCtx *svc.ServiceContext, accountLogic logic.IAccountLogic,
 	transactionLogic logic.ITransactionLogic, tokenLogic logic.ITokenLogic, ataLogic logic.IATALogic) *WalletServiceServer {
 	return &WalletServiceServer{
 		svcCtx:           svcCtx,
-		addressLogic:     addressLogic,
+		accountLogic:     accountLogic,
 		transactionLogic: transactionLogic,
 		tokenLogic:       tokenLogic,
 		ataLogic:         ataLogic,
@@ -42,7 +42,7 @@ func (s *WalletServiceServer) Withdraw(ctx context.Context, req *walletsvr.Withd
 
 // 申请账户接口
 func (s *WalletServiceServer) ApplyAccounts(ctx context.Context, in *walletsvr.ApplyAccountsReq) (*walletsvr.ApplyAccountsResp, error) {
-	accounts, err := s.addressLogic.ApplyAccounts(ctx, int(in.GetCount()))
+	accounts, err := s.accountLogic.ApplyAccounts(ctx, in.GetCount(), in.AddressType)
 	if err != nil {
 		return nil, err
 	}
@@ -51,7 +51,7 @@ func (s *WalletServiceServer) ApplyAccounts(ctx context.Context, in *walletsvr.A
 
 // 初始化ata记录，solana deposit前调用
 func (s *WalletServiceServer) InitATA(ctx context.Context, req *walletsvr.InitATAReq) (*walletsvr.InitATAResp, error) {
-	err := s.ataLogic.InsertATA(ctx, req.Owner, req.TokenAddress)
+	err := s.accountLogic.InsertWalletsAtaByTokenAddress(ctx, []string{req.Owner}, req.TokenAddress, nil)
 	if err != nil {
 		return nil, err
 	}

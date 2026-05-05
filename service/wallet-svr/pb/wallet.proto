@@ -21,9 +21,11 @@ message WithdrawResp {
  }
 }
 
+
 // ApplyAccounts请求消息
 message ApplyAccountsReq {
-  int32 count = 1;       // 申请账户数量
+  uint32 count = 1;       // 申请账户数量
+  string address_type = 2;  // 地址类型 eoa(default)/collect/withdraw/fee/cold
 }
 
 // ApplyAccounts响应消息

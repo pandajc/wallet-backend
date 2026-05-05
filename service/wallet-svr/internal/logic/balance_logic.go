@@ -13,6 +13,7 @@ import (
 	"wallet-backend/service/wallet-svr/internal/svc"
 
 	"github.com/shopspring/decimal"
+	"github.com/zeromicro/go-zero/core/logc"
 
 	"gorm.io/gen"
 	"gorm.io/gen/field"
@@ -28,6 +29,7 @@ type IBalanceLogic interface {
 	DecreaseLockBalance(ctx context.Context, address, tokenAddress string, amount decimal.Decimal, db *gorm.DB) error
 	RollbackLockBalance(ctx context.Context, address, tokenAddress string, amount decimal.Decimal, db *gorm.DB) error
 	LockBalance(ctx context.Context, address, tokenAddress string, amount decimal.Decimal, db *gorm.DB) error
+	BatchCreate(ctx context.Context, balanceTabs []*model.BalanceTab, batchSize int, db *gorm.DB) error
 }
 
 type BalanceLogic struct {
@@ -217,3 +219,22 @@ func (l *BalanceLogic) GetBalanceByAddressAndToken(ctx context.Context, address,
 // 打手续费 用户的balance不动
 // 热转冷 用户的balance不动
 // 冷转热 用户的balance不动
+
+func (l *BalanceLogic) BatchCreate(ctx context.Context, balanceTabs []*model.BalanceTab, batchSize int, db *gorm.DB) error {
+	if len(balanceTabs) == 0 {
+		return nil
+	}
+	if db == nil {
+		db = l.svcCtx.DB
+	}
+	bt := query.BalanceTab
+	if db != nil {
+		bt = &query.Use(db).BalanceTab
+	}
+	err := bt.WithContext(ctx).CreateInBatches(balanceTabs, batchSize)
+	if err != nil {
+		logc.Errorf(ctx, "BatchCreate balanceTabs failed, err: %v", err)
+		return err
+	}
+	return nil
+}

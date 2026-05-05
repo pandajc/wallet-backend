@@ -35,9 +35,11 @@ type ChainScannerLogic struct {
 	tokenLogic       ITokenLogic
 	internalLogic    IInternalLogic
 	logicAdaptor     ILogicAdaptor
+	ataLogic         IATALogic
 	bloomFilterMgr   IBloomFilterMgr
 
-	blockTxQueue          IQueue[*BlockTxFromChan]
+	blockTxQueue          IQueue[*types.Transaction]
+	blockTxDeadMsgQueue   IQueue[*types.Transaction]
 	persistTxQueue        IQueue[*UpdateTxParams]
 	persistTxDeadMsgQueue IQueue[*UpdateTxParams]
 }
@@ -50,9 +52,20 @@ func NewChainScannerLogic(svcCtx *svc.ServiceContext,
 	balanceLogic IBalanceLogic,
 	tokenLogic ITokenLogic,
 	internalLogic IInternalLogic,
+	ataLogic IATALogic,
 	logicAdaptor ILogicAdaptor,
 	bloomFilterMgr IBloomFilterMgr,
 ) IChainScannerLogic {
+
+	blockTxQueue, err := NewLocalDiskQueue[*types.Transaction]("tx")
+	if err != nil {
+		panic(fmt.Sprintf("NewLocalDiskQueue blockTxQueue failed: %v", err))
+	}
+
+	persistTxQueue, err := NewLocalDiskQueue[*UpdateTxParams]("persist_tx")
+	if err != nil {
+		panic(fmt.Sprintf("NewLocalDiskQueue persistTxQueue failed: %v", err))
+	}
 
 	return &ChainScannerLogic{
 		svcCtx:           svcCtx,
@@ -63,17 +76,12 @@ func NewChainScannerLogic(svcCtx *svc.ServiceContext,
 		balanceLogic:     balanceLogic,
 		tokenLogic:       tokenLogic,
 		internalLogic:    internalLogic,
+		ataLogic:         ataLogic,
 		logicAdaptor:     logicAdaptor,
 		bloomFilterMgr:   bloomFilterMgr,
-
-		blockTxQueue:   NewLocalQueue[*BlockTxFromChan](100),
-		persistTxQueue: NewLocalQueue[*UpdateTxParams](100),
+		blockTxQueue:     blockTxQueue,
+		persistTxQueue:   persistTxQueue,
 	}
-}
-
-type BlockTxFromChan struct {
-	Block        *types.Block
-	Transactions []*types.Transaction
 }
 
 func (d *ChainScannerLogic) StartInternalTasks(ctx context.Context) {
@@ -87,10 +95,10 @@ func (d *ChainScannerLogic) StartInternalTasks(ctx context.Context) {
 func (d *ChainScannerLogic) StartScan(ctx context.Context) {
 	logc.Infof(ctx, "ChainScannerLogic start")
 	if d.svcCtx.Config.Business.UseBloomFilter {
-		d.bloomFilterMgr.InitBloomFilter(ctx)
+		d.bloomFilterMgr.InitBloomFilter(ctx, d.addressLogic, d.ataLogic)
 	}
 	// 启动交易批处理协程（消费者）
-	go d.blockTxQueue.Consume(ctx, d.processBlockTxs)
+	go d.blockTxQueue.Consume(ctx, d.processBlockTx)
 	go d.persistTxQueue.Consume(ctx, d.updateTxWithRetry)
 	task := NewTaskScheduler(ctx, time.Duration(d.svcCtx.Config.Business.ScanTaskIntervalSeconds)*time.Second,
 		2, "ScanBlock", func(ctx context.Context) error { d.ScanTask(ctx); return nil })
@@ -126,101 +134,156 @@ func (d *ChainScannerLogic) ScanTask(ctx context.Context) {
 	}
 
 	for i := fromBlockNum; i <= toBlockNum; i++ {
-
 		transactions, blockDTO, err := d.chainClient.GetTransactionsByBlockNum(ctx, big.NewInt(i))
-
 		if err != nil {
 			logc.Errorf(ctx, "GetTransaction break, err: %v", err)
 			break
 		}
-		bt := &BlockTxFromChan{
-			Block:        blockDTO,
-			Transactions: transactions,
-		}
+
 		logc.Infof(ctx, "Block %v has %v transactions", blockDTO.BlockNumber, len(transactions))
 
-		// 将整批交易发送到队列（生产者）
-		err = d.blockTxQueue.Send(ctx, bt)
+		for _, tx := range transactions {
+			if !d.svcCtx.Config.Business.UseBloomFilter {
+				// 预先bloom过滤
+				fromExists, toExists, err := d.preBloomFilterTestFromAndToAddress(ctx, tx.From, tx.To)
+				if err != nil {
+					// 放行，不能影响主业务
+					logc.Errorf(ctx, "preBloomFilterTestFromAndToAddress err: %v", err)
+				} else {
+					if !fromExists && !toExists {
+						// from 和 to 都不存在，说明肯定不在系统内，过滤掉
+						logc.Debugf(ctx, "from %s, to %s not in system", tx.From, tx.To)
+						continue
+					}
+				}
+			}
+			err = d.blockTxQueue.Send(ctx, tx)
+			if err != nil {
+				logc.Errorf(ctx, "Send transaction to queue err: %v", err)
+				break
+			}
+		}
+		// todo retry
+		err = d.blockLogic.InsertBlock(ctx, blockDTO)
 		if err != nil {
-			logc.Errorf(ctx, "Send transaction batch to queue err: %v", err)
+			logc.Errorf(ctx, "InsertBlock err: %v, block number: %v", err, blockDTO.BlockNumber)
 			break
 		}
+
 	}
 }
 
-// processBlockTxs 处理单批交易
-func (d *ChainScannerLogic) processBlockTxs(ctx context.Context, bt *BlockTxFromChan) error {
-	logc.Infof(ctx, "preparing processBlockTxs, block number: %v, tx count: %v", bt.Block.BlockNumber, len(bt.Transactions))
-	txs := bt.Transactions
-	block := bt.Block
-	for _, tx := range txs {
-		logc.Debugf(ctx, "processBlockTxs, tx: %v", tx)
-		from := tx.From
-		to := tx.To
-		tokenAddr := tx.TokenAddress
-		// todo 布隆
-		fromAddressTab, toAddressTab, err := d.GetFromAndToAddressTab(ctx, from, to)
-		if err != nil {
-			logc.Errorf(ctx, "GetFromAndToAddressTab err: %v, from address: %v, to address: %v", err, from, to)
-			continue
-		}
-		if len(tokenAddr) > 0 {
-			// todo retry
-			tokenTab, err := d.tokenLogic.GetTokenByAddress(ctx, tokenAddr)
-			if err != nil {
-				logc.Errorf(ctx, "GetTokenByAddress err: %v, tokenAddress: %v", err, tokenAddr)
-				// 多次失败break
-				break
-			}
-			if tokenTab == nil {
-				logc.Infof(ctx, "Token %s not in system", tokenAddr)
-				continue
-			}
-		}
-
-		txType := d.DeterminTxType(fromAddressTab, toAddressTab)
-		if txType == constants.TxTypeUnKnow {
-			logc.Infof(ctx, "UnKnow transaction, from address: %v, to address: %v, tx hash: %v", from, to, tx.Hash)
-			continue
-		}
-		if txType == constants.TxTypeAbnormal {
-			logc.Errorf(ctx, "Abnormal transaction, from address: %v, to address: %v, tx hash: %v", from, to, tx.Hash)
-			continue
-		}
-		logc.Infof(ctx, "Transaction type: %v, from address: %v, to address: %v, amount:%v, tx hash: %v", txType, from, to, tx.Amount, tx.Hash)
-
-		confirmed, err := d.chainClient.GetTransactionReceipt(ctx, tx.Hash)
-		if err != nil {
-			logc.Errorf(ctx, "GetTransactionReceipt err: %v, tx hash: %v", err, tx.Hash)
-			// todo retry
-			// 重试多次失败break
-			break
-		}
-		if confirmed == nil {
-			logc.Errorf(ctx, "GetTransactionReceipt return nil, tx hash: %v", tx.Hash)
-			continue
-		}
-		if confirmed.Status == 0 {
-			logc.Infof(ctx, "Transaction failed, tx hash: %v", tx.Hash)
-		}
-		// 发送到持久化队列
-		err = d.persistTxQueue.Send(ctx, &UpdateTxParams{
-			Tx:        tx,
-			Confirmed: confirmed,
-			TxType:    txType,
-		})
-		if err != nil {
-			logc.Errorf(ctx, "Send transaction to persist queue err: %v, tx hash: %v", err, tx.Hash)
-			continue
-		}
-	}
-	// todo retry
-	err := d.blockLogic.InsertBlock(ctx, block)
+func (d *ChainScannerLogic) preBloomFilterTestFromAndToAddress(ctx context.Context, from, to string) (fromExists, toExists bool, err error) {
+	fromExists, err = d.bloomFilterMgr.Test(ctx, from)
 	if err != nil {
-		logc.Errorf(ctx, "InsertBlock err: %v, block number: %v", err, block.BlockNumber)
-		return err
+		return false, false, err
+	}
+	toExists, err = d.bloomFilterMgr.Test(ctx, to)
+	if err != nil {
+		return false, false, err
+	}
+	return fromExists, toExists, nil
+}
+
+func (d *ChainScannerLogic) processBlockTx(ctx context.Context, tx *types.Transaction) error {
+	if processErr := d.doProcessTx(ctx, tx); processErr != nil {
+		logc.Infof(ctx, "send transaction to blockTxDeadMsgQueue, tx hash: %v", tx.Hash)
+		if err := d.blockTxDeadMsgQueue.Send(ctx, tx); err != nil {
+			logc.Errorf(ctx, "Send transaction to blockTxDeadMsgQueue err: %v, tx hash: %v", err, tx.Hash)
+			return err
+		}
 	}
 	return nil
+}
+
+func (d *ChainScannerLogic) doProcessTx(ctx context.Context, tx *types.Transaction) error {
+	logc.Debugf(ctx, "starting processTx, tx: %v", tx)
+
+	if d.svcCtx.Config.Chain.ChainName == constants.ChainNameSolana && tx.IsToken {
+		// solana ata 转换成wallet address
+		fromAtaTab, toAtaTab, err := d.getFromAndToAtaTab(ctx, tx.From, tx.To)
+		if err != nil {
+			return err
+		}
+		if fromAtaTab == nil {
+			tx.From = "unknown_ata_" + tx.From
+		} else {
+			tx.From = fromAtaTab.Address
+			tx.TokenAddress = fromAtaTab.TokenAddress
+		}
+		if toAtaTab == nil {
+			tx.To = "unknown_ata_" + tx.To
+		} else {
+			tx.To = toAtaTab.Address
+			tx.TokenAddress = toAtaTab.TokenAddress
+		}
+	}
+	// 判断token是否是系统支持的
+	if tx.IsToken || len(tx.TokenAddress) > 0 {
+		token, err := d.tokenLogic.GetTokenByAddress(ctx, tx.TokenAddress)
+		if err != nil {
+			logc.Errorf(ctx, "GetTokenByAddress err: %v, token address: %v", err, tx.TokenAddress)
+			return err
+		}
+		if token == nil {
+			logc.Infof(ctx, "token %v not support, hash: %v", tx.TokenAddress, tx.Hash)
+			return nil
+		}
+	}
+	fromAddressTab, toAddressTab, err := d.GetFromAndToAddressTab(ctx, tx.From, tx.To)
+	if err != nil {
+		logc.Errorf(ctx, "GetFromAndToAddressTab err: %v, from address: %v, to address: %v", err, tx.From, tx.To)
+		return err
+	}
+	txType := d.DeterminTxType(fromAddressTab, toAddressTab)
+	if txType == constants.TxTypeUnKnow {
+		logc.Debugf(ctx, "UnKnow transaction, from address: %v, to address: %v, tx hash: %v", tx.From, tx.To, tx.Hash)
+		return nil
+	}
+	if txType == constants.TxTypeAbnormal {
+		logc.Errorf(ctx, "Abnormal transaction, from address: %v, to address: %v, tx hash: %v", tx.From, tx.To, tx.Hash)
+		return err
+	}
+	logc.Infof(ctx, "Transaction type: %v, from address: %v, to address: %v, amount:%v, tx hash: %v", txType, tx.From, tx.To, tx.Amount, tx.Hash)
+
+	confirmed, err := d.chainClient.GetTransactionReceipt(ctx, tx.Hash)
+	if err != nil {
+		logc.Errorf(ctx, "GetTransactionReceipt err: %v, tx hash: %v", err, tx.Hash)
+		return err
+	}
+	if confirmed == nil {
+		logc.Errorf(ctx, "GetTransactionReceipt return nil, tx hash: %v", tx.Hash)
+		return err
+	}
+	if confirmed.Status == 0 {
+		logc.Infof(ctx, "Transaction failed, tx hash: %v", tx.Hash)
+	}
+	// 发送到持久化队列
+	err = d.persistTxQueue.Send(ctx, &UpdateTxParams{
+		Tx:        tx,
+		Confirmed: confirmed,
+		TxType:    txType,
+	})
+	if err != nil {
+		logc.Errorf(ctx, "Send transaction to persist queue err: %v, tx hash: %v", err, tx.Hash)
+		return err
+	}
+
+	return nil
+}
+
+func (d *ChainScannerLogic) getFromAndToAtaTab(ctx context.Context, fromAta, toAta string) (fromAtaTab, toAtaTab *model.AtaTab, err error) {
+	fromAtaTab, err = d.ataLogic.GetByATA(ctx, fromAta)
+	if err != nil {
+		logc.Errorf(ctx, "GetFromAndToAtaTab err: %v, fromAta: %v", err, fromAta)
+		return nil, nil, err
+	}
+	toAtaTab, err = d.ataLogic.GetByATA(ctx, toAta)
+	if err != nil {
+		logc.Errorf(ctx, "GetFromAndToAtaTab err: %v, toAta: %v", err, toAta)
+		return nil, nil, err
+	}
+	return fromAtaTab, toAtaTab, nil
 }
 
 type UpdateTxParams struct {
@@ -243,6 +306,14 @@ func (d *ChainScannerLogic) updateTxWithRetry(ctx context.Context, params *Updat
 			logc.Infof(ctx, "retry %d times, err: %v", n, err)
 		}),
 	)
+	if err != nil {
+		logc.Errorf(ctx, "updateTxWithRetry err: %v, tx hash: %v", err, params.Tx.Hash)
+		logc.Infof(ctx, "send transaction to persistTxDeadMsgQueue, tx hash: %v", params.Tx.Hash)
+		if err := d.persistTxDeadMsgQueue.Send(ctx, params); err != nil {
+			logc.Errorf(ctx, "Send transaction to persistTxDeadMsgQueue err: %v, tx hash: %v", err, params.Tx.Hash)
+			return err
+		}
+	}
 	return err
 }
 
@@ -270,18 +341,7 @@ func (d *ChainScannerLogic) updateTx(ctx context.Context, params *UpdateTxParams
 			return err
 		}
 		if txType == constants.TxTypeDeposit {
-			// if solana, convert ata address to wallet address, meanwhile get token address, if eth just return input
-			fromAddress, tokenAddress, err := d.logicAdaptor.GetWalletAndTokenByAta(ctx, tx.From, tx.TokenAddress)
-			if err != nil {
-				logc.Errorf(ctx, "ConvertFromAddress err: %v, tx hash: %v", err, tx.Hash)
-				return err
-			}
-			if len(fromAddress) == 0 {
-				logc.Errorf(ctx, "ConvertFromAddress return fromAddress is empty, input from %v, input token %v, tx hash: %v",
-					tx.From, tx.TokenAddress, tx.Hash)
-				return fmt.Errorf("from address not found")
-			}
-			err = d.balanceLogic.UpsertBalance(ctx, tx.To, tokenAddress, constants.AddressTypeEOA,
+			err = d.balanceLogic.UpsertBalance(ctx, tx.To, tx.TokenAddress, constants.AddressTypeEOA,
 				decimal.NewFromBigInt(tx.Amount, 0), txDB)
 			if err != nil {
 				logc.Errorf(ctx, "UpsertBalance err: %v, tx hash: %v", err, tx.Hash)
@@ -345,44 +405,18 @@ func (d *ChainScannerLogic) updateTx(ctx context.Context, params *UpdateTxParams
 }
 
 func (d *ChainScannerLogic) GetFromAndToAddressTab(ctx context.Context, from string, to string) (*model.AddressTab, *model.AddressTab, error) {
-	fromAddressTab, err := d.getAddressTabWithBloomFilter(ctx, from)
+	fromAddressTab, err := d.addressLogic.GetByAddress(ctx, from)
 	if err != nil {
-		logc.Errorf(ctx, "getAddressTabWithBloomFilter err: %v, from address: %v", err, from)
+		logc.Errorf(ctx, "GetByAddress err: %v, from address: %v", err, from)
 		return nil, nil, err
 	}
-	toAddressTab, err := d.getAddressTabWithBloomFilter(ctx, to)
+	toAddressTab, err := d.addressLogic.GetByAddress(ctx, to)
 	if err != nil {
-		logc.Errorf(ctx, "getAddressTabWithBloomFilter err: %v, to address: %v", err, to)
+		logc.Errorf(ctx, "GetByAddress err: %v, to address: %v", err, to)
 		return nil, nil, err
 	}
 	return fromAddressTab, toAddressTab, nil
 
-}
-
-func (d *ChainScannerLogic) getAddressTabWithBloomFilter(ctx context.Context, addr string) (*model.AddressTab, error) {
-	if !d.svcCtx.Config.Business.UseBloomFilter {
-		return d.addressLogic.GetByAddress(ctx, addr)
-	}
-	isInSystem, err := d.bloomFilterMgr.Test(ctx, addr)
-	if err != nil {
-		logc.Errorf(ctx, "bloom filter mgr err: %v, preparing query from db", err)
-	} else {
-		// true 需要查db确认是否存在，false 肯定不存在
-		if !isInSystem {
-			logc.Debugf(ctx, "address %v not in bloom filter, return nil", addr)
-			return nil, nil
-		}
-	}
-
-	logc.Debugf(ctx, "bloom filter test address %v true, query from db", addr)
-	addressTab, err := d.addressLogic.GetByAddress(ctx, addr)
-	if err != nil {
-		return nil, err
-	}
-	if addressTab == nil {
-		logc.Debugf(ctx, "address %v not in db, bloom filter false positive, return nil", addr)
-	}
-	return addressTab, nil
 }
 
 func (d *ChainScannerLogic) DeterminTxType(fromAddressTab, toAddressTab *model.AddressTab) constants.TransactionType {
