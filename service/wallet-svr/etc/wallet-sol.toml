@@ -16,13 +16,9 @@ DSN = "host=localhost user=postgres password=postgres dbname=wallet_sol port=543
 [Chain]
 ChainRpcUrls = ["http://127.0.0.1:8899"]
 ChainName = "solana"
-
+ChainID = 1
 
 [Business]
-CollectWalletAddresses         = [""]
-WithdrawWalletAddresses        = [""]
-FeeWalletAddresses =[""]
-ColdWalletAddresses =[""]
 CollectNativeTokenRemainAmount = "1000000000000000000"
 MinNativeTokenAmountForFee = "1000000000000000000"
 ScanTaskIntervalSeconds = 5

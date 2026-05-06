@@ -31,6 +31,15 @@ const (
 	AddressTypeCold     AddressType = "cold"
 )
 
+func GetInternalAddressTypes() []AddressType {
+	return []AddressType{
+		AddressTypeCollect,
+		AddressTypeCold,
+		AddressTypeFee,
+		AddressTypeWithdraw,
+	}
+}
+
 func (at AddressType) String() string {
 	return string(at)
 }

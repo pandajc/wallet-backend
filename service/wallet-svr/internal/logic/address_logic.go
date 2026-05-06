@@ -23,6 +23,7 @@ type IAddressLogic interface {
 	ListByAddressTypes(ctx context.Context, addressTypes []constants.AddressType, offset, limit int) ([]*model.AddressTab, error)
 	PageList(ctx context.Context, offset, pageSize int) ([]*model.AddressTab, error)
 	BatchCreate(ctx context.Context, addressTabs []*model.AddressTab, batchSize int, db *gorm.DB) error
+	InitInternalAddressConfig(ctx context.Context) error
 }
 
 type AddressLogic struct {
@@ -148,4 +149,47 @@ func (l *AddressLogic) ListByAddressTypes(ctx context.Context, addressTypes []co
 		return nil, err
 	}
 	return addressTabs, nil
+}
+
+func (l *AddressLogic) InitInternalAddressConfig(ctx context.Context) error {
+	logc.Infof(ctx, "InitInternalAddressConfig...")
+	bizConf := l.svcCtx.Config.Business
+	addressTabs, err := l.ListByAddressTypes(ctx, constants.GetInternalAddressTypes(), 0, 1000)
+	if err != nil {
+		return err
+	}
+	if len(addressTabs) == 0 {
+		return errors.New("no internal address found in db")
+	}
+	addressTypeMap := make(map[string][]string)
+	for _, at := range addressTabs {
+		addressTypeMap[at.AddressType] = append(addressTypeMap[at.AddressType], at.Address)
+	}
+	for addressType, addresses := range addressTypeMap {
+		at, _ := constants.ParseAddressType(addressType)
+		switch at {
+		case constants.AddressTypeCollect:
+			bizConf.CollectWalletAddresses = addresses
+		case constants.AddressTypeWithdraw:
+			bizConf.WithdrawWalletAddresses = addresses
+		case constants.AddressTypeFee:
+			bizConf.FeeWalletAddresses = addresses
+		case constants.AddressTypeCold:
+			bizConf.ColdWalletAddresses = addresses
+		}
+	}
+	if len(bizConf.WithdrawWalletAddresses) == 0 {
+		return errors.New("withdraw wallet addresses is empty")
+	}
+	if len(bizConf.CollectWalletAddresses) == 0 {
+		return errors.New("collect wallet addresses is empty")
+	}
+	if len(bizConf.FeeWalletAddresses) == 0 {
+		return errors.New("fee wallet addresses is empty")
+	}
+	// if len(bizConf.ColdWalletAddresses) == 0 {
+	// 	return errors.New("cold wallet addresses is empty")
+	// }
+	logc.Infof(ctx, "InitInternalAddressConfig bizConf: %v", bizConf)
+	return nil
 }

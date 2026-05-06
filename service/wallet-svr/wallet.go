@@ -30,16 +30,15 @@ func main() {
 	logc.MustSetup(logConf)
 	ctx := context.Background()
 	app := kessokuinject.InitializeApp(c, ctx)
+	app.ChainScannerLogic.Prepare(ctx)
+	app.ChainScannerLogic.StartInternalTasks(ctx)
+	app.ChainScannerLogic.StartScan(ctx)
 	s := zrpc.MustNewServer(c.RpcServerConf, func(grpcServer *grpc.Server) {
-
 		walletsvr.RegisterWalletServiceServer(grpcServer, app.WalletServiceServer)
-
 		if c.Mode == service.DevMode || c.Mode == service.TestMode {
 			reflection.Register(grpcServer)
 		}
 	})
-	app.ChainScannerLogic.StartInternalTasks(ctx)
-	app.ChainScannerLogic.StartScan(ctx)
 	defer s.Stop()
 	fmt.Printf("Starting rpc server at %s...\n", c.ListenOn)
 	s.Start()

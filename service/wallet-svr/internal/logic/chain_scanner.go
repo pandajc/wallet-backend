@@ -21,6 +21,7 @@ import (
 )
 
 type IChainScannerLogic interface {
+	Prepare(ctx context.Context)
 	StartScan(ctx context.Context)
 	StartInternalTasks(ctx context.Context)
 }
@@ -37,6 +38,7 @@ type ChainScannerLogic struct {
 	logicAdaptor     ILogicAdaptor
 	ataLogic         IATALogic
 	bloomFilterMgr   IBloomFilterMgr
+	prepared         bool
 
 	blockTxQueue          IQueue[*types.Transaction]
 	blockTxDeadMsgQueue   IQueue[*types.Transaction]
@@ -81,10 +83,28 @@ func NewChainScannerLogic(svcCtx *svc.ServiceContext,
 		bloomFilterMgr:   bloomFilterMgr,
 		blockTxQueue:     blockTxQueue,
 		persistTxQueue:   persistTxQueue,
+		prepared:         false,
 	}
 }
 
+func (d *ChainScannerLogic) Prepare(ctx context.Context) {
+	err := d.addressLogic.InitInternalAddressConfig(ctx)
+	if err != nil {
+		panic(err)
+	}
+	if d.svcCtx.Config.Business.UseBloomFilter {
+		err := d.bloomFilterMgr.InitBloomFilter(ctx, d.addressLogic, d.ataLogic)
+		if err != nil {
+			panic(err)
+		}
+	}
+	d.prepared = true
+}
+
 func (d *ChainScannerLogic) StartInternalTasks(ctx context.Context) {
+	if !d.prepared {
+		panic(errors.New("ChainScannerLogic not prepared"))
+	}
 	tasks := d.internalLogic.NewInternalTasks(ctx, d.svcCtx)
 	for _, t := range tasks {
 		t.StartTimerTask()
@@ -93,10 +113,11 @@ func (d *ChainScannerLogic) StartInternalTasks(ctx context.Context) {
 }
 
 func (d *ChainScannerLogic) StartScan(ctx context.Context) {
-	logc.Infof(ctx, "ChainScannerLogic start")
-	if d.svcCtx.Config.Business.UseBloomFilter {
-		d.bloomFilterMgr.InitBloomFilter(ctx, d.addressLogic, d.ataLogic)
+	if !d.prepared {
+		panic(errors.New("ChainScannerLogic not prepared"))
 	}
+	logc.Infof(ctx, "ChainScannerLogic start")
+
 	// 启动交易批处理协程（消费者）
 	go d.blockTxQueue.Consume(ctx, d.processBlockTx)
 	go d.persistTxQueue.Consume(ctx, d.updateTxWithRetry)
