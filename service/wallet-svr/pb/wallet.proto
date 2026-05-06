@@ -53,7 +53,7 @@ message AddTokenResp {
 
 // InitATAReq 请求消息
 message InitATAReq {
-  string owner = 1;  // 所有者地址
+  repeated string owners = 1;  // 所有者地址
   string token_address = 2;  // mint账户地址
 }
 

@@ -1,3 +1,7 @@
+CREATE DATABASE  wallet_eth;
+-- CREATE DATABASE  wallet_sol;
+-- CREATE DATABASE  wallet_sui;
+
 -- addresse_tab definition
 
 -- Drop table

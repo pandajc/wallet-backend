@@ -187,9 +187,9 @@ func (l *AddressLogic) InitInternalAddressConfig(ctx context.Context) error {
 	if len(bizConf.FeeWalletAddresses) == 0 {
 		return errors.New("fee wallet addresses is empty")
 	}
-	// if len(bizConf.ColdWalletAddresses) == 0 {
-	// 	return errors.New("cold wallet addresses is empty")
-	// }
+	if len(bizConf.ColdWalletAddresses) == 0 {
+		return errors.New("cold wallet addresses is empty")
+	}
 	logc.Infof(ctx, "InitInternalAddressConfig bizConf: %v", bizConf)
 	return nil
 }

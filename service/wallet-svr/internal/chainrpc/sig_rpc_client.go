@@ -29,7 +29,12 @@ func NewSigRPCClient(svcCtx *svc.ServiceContext) ISigRPCClient {
 	conf.FillDefault(&clientConf)
 	clientConf.Target = "dns:///127.0.0.1:8081"
 	clientConf.NonBlock = true
-	conn := zrpc.MustNewClient(clientConf, zrpc.WithUnaryClientInterceptor(LoggingInterceptor))
+	clientConf.Timeout = 1000 // 连接超时 1 秒，快速失败
+	conn, err := zrpc.NewClient(clientConf, zrpc.WithUnaryClientInterceptor(LoggingInterceptor))
+	if err != nil {
+		logc.Errorf(context.Background(), "NewSigRPCClient failed (will retry when using), err: %v", err)
+		// NonBlock=true 下，连接失败不会 panic，客户端会在后台重试
+	}
 	return &SigRPCClient{
 		client: sign.NewSignServiceClient(conn.Conn()),
 		svcCtx: svcCtx,

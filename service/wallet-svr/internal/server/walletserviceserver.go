@@ -47,7 +47,7 @@ func (s *WalletServiceServer) ApplyAccounts(ctx context.Context, in *walletsvr.A
 
 // 初始化ata记录，solana deposit前调用
 func (s *WalletServiceServer) InitATA(ctx context.Context, req *walletsvr.InitATAReq) (*walletsvr.InitATAResp, error) {
-	err := s.walletServiceLogic.InsertWalletsAtaByTokenAddress(ctx, []string{req.Owner}, req.TokenAddress, nil)
+	err := s.walletServiceLogic.InsertWalletsAtaByTokenAddress(ctx, req.Owners, req.TokenAddress, nil)
 	if err != nil {
 		return nil, err
 	}

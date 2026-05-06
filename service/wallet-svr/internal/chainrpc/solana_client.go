@@ -376,33 +376,8 @@ func (s *SolanaClient) EncodePublicKeyToAddress(ctx context.Context, publicKey s
 	return publicKey, nil
 }
 
+// 不支持token2022 metadata
 func (s *SolanaClient) GetTokenInfo(ctx context.Context, tokenAddress string) (*types.TokenInfo, error) {
-	if len(tokenAddress) == 0 {
-		return &types.TokenInfo{
-			Decimals: 9,
-			Name:     "Solana",
-			Symbol:   "SOL",
-		}, nil
-	}
-	mintAccountKey, err := solana.PublicKeyFromBase58(tokenAddress)
-	if err != nil {
-		logc.Errorf(ctx, "GetTokenInfo PublicKeyFromBase58 failed, err: %v", err)
-		return nil, err
-	}
-	name, symbol, _, err := s.GetTokenMetadataByWeb3Kit(ctx, mintAccountKey)
-	if err != nil {
-		logc.Errorf(ctx, "GetTokenInfo call GetTokenMetadataByWeb3Kit failed, err: %v", err)
-		return nil, err
-	}
-	return &types.TokenInfo{
-		Decimals: 9,
-		Name:     name,
-		Symbol:   symbol,
-	}, nil
-}
-
-// GetTokenInfo2不支持token2022 metadata
-func (s *SolanaClient) GetTokenInfo2(ctx context.Context, tokenAddress string) (*types.TokenInfo, error) {
 	if len(tokenAddress) == 0 {
 		return &types.TokenInfo{
 			Decimals: 9,
@@ -448,25 +423,11 @@ func (s *SolanaClient) GetTokenInfo2(ctx context.Context, tokenAddress string) (
 	if metadata != nil {
 		tokenInfo.Name = metadata.Data.Name
 		tokenInfo.Symbol = metadata.Data.Symbol
+	} else {
+		tokenInfo.Name = "tokenName_" + tokenAddress
+		tokenInfo.Symbol = "tokenSymbol_" + tokenAddress
 	}
 	return tokenInfo, nil
-}
-
-func (s *SolanaClient) GetTokenMetadataByWeb3Kit(ctx context.Context, mintAccountKey solana.PublicKey) (name, symbol, uri string, err error) {
-	// web3Conn, err := web3.NewConnection(s.svcCtx.Config.Chain.ChainRpcUrls[0], &web3.ConnectionConfig{
-	// 	Commitment: &web3.CommitmentFinalized,
-	// })
-	// if err != nil {
-	// 	logc.Errorf(ctx, "GetTokenMetadataByWeb3Kit call NewConnection failed, err: %v", err)
-	// 	return
-	// }
-	// name, symbol, uri, err = web3kit.Token.GetTokenName(ctx, web3Conn, web3.PublicKey(mintAccountKey), &web3.CommitmentFinalized)
-	// if err != nil {
-	// 	logc.Errorf(ctx, "GetTokenMetadataByWeb3Kit call GetTokenName failed, err: %v", err)
-	// 	return
-	// }
-	// return name, symbol, uri, nil
-	return "", "", "", nil
 }
 
 func (s *SolanaClient) GetTokenMintMetadata(ctx context.Context, mintAccountKey solana.PublicKey) (*token_metadata.Metadata, error) {
@@ -478,6 +439,7 @@ func (s *SolanaClient) GetTokenMintMetadata(ctx context.Context, mintAccountKey 
 	res, err := s.client.GetAccountInfoWithOpts(ctx, metadataPDA, &rpc.GetAccountInfoOpts{Commitment: rpc.CommitmentFinalized})
 	if err != nil {
 		if errors.Is(err, rpc.ErrNotFound) {
+			logc.Infof(ctx, "GetTokenMintMetadata token metadata is nil, tokenAddress: %v, metadataPDA: %v", mintAccountKey.String(), metadataPDA.String())
 			return nil, nil
 		}
 		logc.Errorf(ctx, "GetTokenMintMetadata call GetAccountInfoWithOpts err:%v", err)
