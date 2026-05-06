@@ -16,13 +16,15 @@ import (
 	"gorm.io/gorm"
 )
 
-type IAccountLogic interface {
+type IWalletServiceLogic interface {
 	ApplyAccounts(ctx context.Context, count uint32, addressType string) (accounts []*walletsvr.ApplyAccountsResp_Account, err error)
 	InsertWalletsAtaByTokenAddress(ctx context.Context, addresses []string, tokenAddress string, db *gorm.DB) error
 	InsertWalletsAllTokenATA(ctx context.Context, addresses []string, db *gorm.DB) error
+	InsertInternalWalletsAllTokenATA(ctx context.Context, db *gorm.DB) error
+	AddToken(ctx context.Context, req *walletsvr.AddTokenReq) error
 }
 
-type AccountLogic struct {
+type WalletServiceLogic struct {
 	svcCtx         *svc.ServiceContext
 	chainRpcClient chainrpc.IChainRpcClient
 	sigRPCClient   chainrpc.ISigRPCClient
@@ -33,9 +35,9 @@ type AccountLogic struct {
 	bloomFilterMgr IBloomFilterMgr
 }
 
-func NewAccountLogic(svcCtx *svc.ServiceContext, chainRpcClient chainrpc.IChainRpcClient, sigRPCClient chainrpc.ISigRPCClient,
-	addressLogic IAddressLogic, balanceLogic IBalanceLogic, ataLogic IATALogic, tokenLogic ITokenLogic, bloomFilterMgr IBloomFilterMgr) IAccountLogic {
-	return &AccountLogic{
+func NewWalletServiceLogic(svcCtx *svc.ServiceContext, chainRpcClient chainrpc.IChainRpcClient, sigRPCClient chainrpc.ISigRPCClient,
+	addressLogic IAddressLogic, balanceLogic IBalanceLogic, ataLogic IATALogic, tokenLogic ITokenLogic, bloomFilterMgr IBloomFilterMgr) IWalletServiceLogic {
+	return &WalletServiceLogic{
 		svcCtx:         svcCtx,
 		chainRpcClient: chainRpcClient,
 		sigRPCClient:   sigRPCClient,
@@ -47,7 +49,7 @@ func NewAccountLogic(svcCtx *svc.ServiceContext, chainRpcClient chainrpc.IChainR
 	}
 }
 
-func (l *AccountLogic) ApplyAccounts(ctx context.Context, count uint32, addressType string) (accounts []*walletsvr.ApplyAccountsResp_Account, err error) {
+func (l *WalletServiceLogic) ApplyAccounts(ctx context.Context, count uint32, addressType string) (accounts []*walletsvr.ApplyAccountsResp_Account, err error) {
 	if len(addressType) == 0 {
 		addressType = constants.AddressTypeEOA.String()
 	} else {
@@ -123,7 +125,7 @@ func (l *AccountLogic) ApplyAccounts(ctx context.Context, count uint32, addressT
 	return accounts, err
 }
 
-func (l *AccountLogic) getSigAlgByChain() constants.SigAlg {
+func (l *WalletServiceLogic) getSigAlgByChain() constants.SigAlg {
 	chainName := l.svcCtx.Config.Chain.ChainName
 	switch chainName {
 	case constants.ChainNameSolana:
@@ -137,7 +139,25 @@ func (l *AccountLogic) getSigAlgByChain() constants.SigAlg {
 	}
 }
 
-func (l *AccountLogic) InsertWalletsAllTokenATA(ctx context.Context, addresses []string, db *gorm.DB) error {
+func (l *WalletServiceLogic) InsertInternalWalletsAllTokenATA(ctx context.Context, db *gorm.DB) error {
+	addressTabs, err := l.addressLogic.ListByAddressTypes(ctx, []constants.AddressType{constants.AddressTypeCollect,
+		constants.AddressTypeWithdraw, constants.AddressTypeFee, constants.AddressTypeCold}, 0, 1000)
+	if err != nil {
+		logc.Errorf(ctx, "ListByAddressTypes err: %v", err)
+		return err
+	}
+	var addresses []string
+	for _, addr := range addressTabs {
+		addresses = append(addresses, addr.Address)
+	}
+	if err := l.InsertWalletsAllTokenATA(ctx, addresses, db); err != nil {
+		logc.Errorf(ctx, "InsertWalletsAllTokenATA err: %v", err)
+		return err
+	}
+	return nil
+}
+
+func (l *WalletServiceLogic) InsertWalletsAllTokenATA(ctx context.Context, addresses []string, db *gorm.DB) error {
 	if err := l.checkAddressCount(addresses); err != nil {
 		return err
 	}
@@ -184,7 +204,7 @@ func (l *AccountLogic) InsertWalletsAllTokenATA(ctx context.Context, addresses [
 	return l.ataLogic.BatchCreate(ctx, ataTabs, 1000, db)
 }
 
-func (l *AccountLogic) checkAddressCount(addresses []string) error {
+func (l *WalletServiceLogic) checkAddressCount(addresses []string) error {
 	if len(addresses) == 0 {
 		return errs.NewParamErr("addresses is empty")
 	}
@@ -194,7 +214,7 @@ func (l *AccountLogic) checkAddressCount(addresses []string) error {
 	return nil
 }
 
-func (l *AccountLogic) InsertWalletsAtaByTokenAddress(ctx context.Context, addresses []string, tokenAddress string, db *gorm.DB) error {
+func (l *WalletServiceLogic) InsertWalletsAtaByTokenAddress(ctx context.Context, addresses []string, tokenAddress string, db *gorm.DB) error {
 	if err := l.checkAddressCount(addresses); err != nil {
 		return err
 	}
@@ -243,4 +263,25 @@ func (l *AccountLogic) InsertWalletsAtaByTokenAddress(ctx context.Context, addre
 		}
 	}
 	return l.ataLogic.BatchCreate(ctx, ataTabs, 1000, db)
+}
+
+func (l *WalletServiceLogic) AddToken(ctx context.Context, req *walletsvr.AddTokenReq) error {
+
+	err := l.svcCtx.DB.Transaction(func(txDB *gorm.DB) error {
+		if err := l.tokenLogic.AddToken(ctx, req.GetTokenAddress(), req.GetCollectThreshold(), txDB); err != nil {
+			logc.Errorf(ctx, "AddToken err: %v", err)
+			return err
+		}
+		if l.svcCtx.Config.Chain.ChainName == constants.ChainNameSolana {
+			if err := l.InsertInternalWalletsAllTokenATA(ctx, txDB); err != nil {
+				logc.Errorf(ctx, "InsertInternalWalletsAllTokenATA err: %v", err)
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	return nil
 }

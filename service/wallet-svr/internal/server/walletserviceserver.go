@@ -14,20 +14,16 @@ import (
 type WalletServiceServer struct {
 	svcCtx *svc.ServiceContext
 	walletsvr.UnimplementedWalletServiceServer
-	accountLogic     logic.IAccountLogic
-	transactionLogic logic.ITransactionLogic
-	tokenLogic       logic.ITokenLogic
-	ataLogic         logic.IATALogic
+	walletServiceLogic logic.IWalletServiceLogic
+	transactionLogic   logic.ITransactionLogic
 }
 
-func NewWalletServiceServer(svcCtx *svc.ServiceContext, accountLogic logic.IAccountLogic,
-	transactionLogic logic.ITransactionLogic, tokenLogic logic.ITokenLogic, ataLogic logic.IATALogic) *WalletServiceServer {
+func NewWalletServiceServer(svcCtx *svc.ServiceContext, walletServiceLogic logic.IWalletServiceLogic,
+	transactionLogic logic.ITransactionLogic) *WalletServiceServer {
 	return &WalletServiceServer{
-		svcCtx:           svcCtx,
-		accountLogic:     accountLogic,
-		transactionLogic: transactionLogic,
-		tokenLogic:       tokenLogic,
-		ataLogic:         ataLogic,
+		svcCtx:             svcCtx,
+		walletServiceLogic: walletServiceLogic,
+		transactionLogic:   transactionLogic,
 	}
 }
 
@@ -42,7 +38,7 @@ func (s *WalletServiceServer) Withdraw(ctx context.Context, req *walletsvr.Withd
 
 // 申请账户接口
 func (s *WalletServiceServer) ApplyAccounts(ctx context.Context, in *walletsvr.ApplyAccountsReq) (*walletsvr.ApplyAccountsResp, error) {
-	accounts, err := s.accountLogic.ApplyAccounts(ctx, in.GetCount(), in.AddressType)
+	accounts, err := s.walletServiceLogic.ApplyAccounts(ctx, in.GetCount(), in.AddressType)
 	if err != nil {
 		return nil, err
 	}
@@ -51,7 +47,7 @@ func (s *WalletServiceServer) ApplyAccounts(ctx context.Context, in *walletsvr.A
 
 // 初始化ata记录，solana deposit前调用
 func (s *WalletServiceServer) InitATA(ctx context.Context, req *walletsvr.InitATAReq) (*walletsvr.InitATAResp, error) {
-	err := s.accountLogic.InsertWalletsAtaByTokenAddress(ctx, []string{req.Owner}, req.TokenAddress, nil)
+	err := s.walletServiceLogic.InsertWalletsAtaByTokenAddress(ctx, []string{req.Owner}, req.TokenAddress, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -59,7 +55,7 @@ func (s *WalletServiceServer) InitATA(ctx context.Context, req *walletsvr.InitAT
 }
 
 func (s *WalletServiceServer) AddToken(ctx context.Context, req *walletsvr.AddTokenReq) (*walletsvr.AddTokenResp, error) {
-	err := s.tokenLogic.AddToken(ctx, req)
+	err := s.walletServiceLogic.AddToken(ctx, req)
 	if err != nil {
 		return nil, err
 	}

@@ -11,7 +11,6 @@ import (
 	"wallet-backend/service/wallet-svr/dao/query"
 	"wallet-backend/service/wallet-svr/internal/chainrpc"
 	"wallet-backend/service/wallet-svr/internal/svc"
-	"wallet-backend/service/wallet-svr/pb/walletsvr"
 
 	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/logc"
@@ -20,7 +19,7 @@ import (
 
 type ITokenLogic interface {
 	GetTokenCollectThreshold(ctx context.Context, tokenAddress string) (decimal.Decimal, error)
-	AddToken(ctx context.Context, req *walletsvr.AddTokenReq) error
+	AddToken(ctx context.Context, tokenAddress, collectThresholdStr string, txDb *gorm.DB) error
 	GetTokenByAddress(ctx context.Context, tokenAddress string) (*model.TokenTab, error)
 	ListAllToken(ctx context.Context) ([]*model.TokenTab, error)
 }
@@ -86,10 +85,8 @@ func AA(fs []func() error) {
 
 }
 
-// 写一个插入一条token_tab记录的方法
-func (l *TokenLogic) AddToken(ctx context.Context, req *walletsvr.AddTokenReq) error {
-	tokenAddress := req.GetTokenAddress()
-	collectThreshold, err := decimal.NewFromString(req.GetCollectThreshold())
+func (l *TokenLogic) AddToken(ctx context.Context, tokenAddress, collectThresholdStr string, txDb *gorm.DB) error {
+	collectThreshold, err := decimal.NewFromString(collectThresholdStr)
 	if err != nil {
 		logc.Errorf(ctx, "NewFromString err: %v", err)
 		return errs.NewParamErr("collectThreshold format error")
@@ -116,8 +113,11 @@ func (l *TokenLogic) AddToken(ctx context.Context, req *walletsvr.AddTokenReq) e
 		TokenSymbol:      tokenInfo.Symbol,
 		CreateTime:       time.Now(),
 	}
-
-	err = query.TokenTab.WithContext(ctx).Create(newToken)
+	tt := query.TokenTab
+	if txDb != nil {
+		tt = &query.Use(txDb).TokenTab
+	}
+	err = tt.WithContext(ctx).Create(newToken)
 	if err != nil {
 		logc.Errorf(ctx, "Create err: %v", err)
 		return err

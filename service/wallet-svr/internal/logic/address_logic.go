@@ -20,6 +20,7 @@ type IAddressLogic interface {
 	UpdateFeeDepositStatus(ctx context.Context, addr string, status constants.FeeDepositStatus) error
 	BatchUpdateFeeDepositStatus(ctx context.Context, addrs []string, status constants.FeeDepositStatus) error
 	ListByFeeDepositStatuses(ctx context.Context, statuses []constants.FeeDepositStatus, offset int, limit int) ([]*model.AddressTab, error)
+	ListByAddressTypes(ctx context.Context, addressTypes []constants.AddressType, offset, limit int) ([]*model.AddressTab, error)
 	PageList(ctx context.Context, offset, pageSize int) ([]*model.AddressTab, error)
 	BatchCreate(ctx context.Context, addressTabs []*model.AddressTab, batchSize int, db *gorm.DB) error
 }
@@ -127,6 +128,22 @@ func (l *AddressLogic) BatchCreate(ctx context.Context, addressTabs []*model.Add
 func (l *AddressLogic) ListAddressByAddresses(ctx context.Context, addresses []string) ([]*model.AddressTab, error) {
 	tab := query.AddressTab
 	addressTabs, err := tab.WithContext(ctx).Where(tab.Address.In(addresses...)).Find()
+	if err != nil {
+		return nil, err
+	}
+	return addressTabs, nil
+}
+
+func (l *AddressLogic) ListByAddressTypes(ctx context.Context, addressTypes []constants.AddressType, offset, limit int) ([]*model.AddressTab, error) {
+	tab := query.AddressTab
+	if len(addressTypes) == 0 {
+		return tab.WithContext(ctx).Order(tab.ID.Desc()).Offset(offset).Limit(limit).Find()
+	}
+	typeStrings := make([]string, len(addressTypes))
+	for i, t := range addressTypes {
+		typeStrings[i] = t.String()
+	}
+	addressTabs, err := tab.WithContext(ctx).Where(tab.AddressType.In(typeStrings...)).Order(tab.ID.Desc()).Offset(offset).Limit(limit).Find()
 	if err != nil {
 		return nil, err
 	}

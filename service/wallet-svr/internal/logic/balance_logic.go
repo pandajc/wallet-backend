@@ -224,9 +224,6 @@ func (l *BalanceLogic) BatchCreate(ctx context.Context, balanceTabs []*model.Bal
 	if len(balanceTabs) == 0 {
 		return nil
 	}
-	if db == nil {
-		db = l.svcCtx.DB
-	}
 	bt := query.BalanceTab
 	if db != nil {
 		bt = &query.Use(db).BalanceTab

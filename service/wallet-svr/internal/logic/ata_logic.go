@@ -55,9 +55,6 @@ func (a *ATALogic) BatchCreate(ctx context.Context, ataTabs []*model.AtaTab, bat
 	if len(ataTabs) == 0 {
 		return nil
 	}
-	if db == nil {
-		db = a.svcCtx.DB
-	}
 	tab := query.AtaTab
 	if db != nil {
 		tab = &query.Use(db).AtaTab
