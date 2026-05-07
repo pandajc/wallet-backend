@@ -21,7 +21,7 @@ ChainID = 1
 [Business]
 CollectNativeTokenRemainAmount = "1000000000000000000"
 MinNativeTokenAmountForFee = "1000000000000000000"
-ScanTaskIntervalSeconds = 5
+ScanTaskIntervalSeconds = 2
 CollectTaskIntervalSeconds   = 30
 AllocateTaskIntervalSeconds  = 30
 DepositFeeTaskIntervalSeconds = 30

@@ -7,6 +7,7 @@ import (
 	"wallet-backend/internal/constants"
 	"wallet-backend/internal/errs"
 	"wallet-backend/service/wallet-svr/dao/model"
+	"wallet-backend/service/wallet-svr/dao/query"
 	"wallet-backend/service/wallet-svr/internal/chainrpc"
 	"wallet-backend/service/wallet-svr/internal/svc"
 	"wallet-backend/service/wallet-svr/pb/walletsvr"
@@ -93,6 +94,7 @@ func (l *WalletServiceLogic) ApplyAccounts(ctx context.Context, count uint32, ad
 		balanceTabs = append(balanceTabs, &model.BalanceTab{
 			Address:      addr,
 			TokenAddress: "",
+			AddressType:  addressType,
 			Balance:      decimal.NewFromInt(0),
 			LockBalance:  decimal.NewFromInt(0),
 			CreateTime:   time.Now(),
@@ -119,7 +121,7 @@ func (l *WalletServiceLogic) ApplyAccounts(ctx context.Context, count uint32, ad
 	})
 
 	if err != nil {
-		logc.Errorf(ctx, "ApplyAccounts call Transaction err: %v", err)
+		logc.Errorf(ctx, "ApplyAccounts call db tx err: %v", err)
 		return nil, err
 	}
 	return accounts, err
@@ -161,12 +163,13 @@ func (l *WalletServiceLogic) InsertWalletsAllTokenATA(ctx context.Context, addre
 	if err := l.checkAddressCount(addresses); err != nil {
 		return err
 	}
-	if db == nil {
-		db = l.svcCtx.DB
+	at := query.AddressTab
+	if db != nil {
+		at = &query.Use(db).AddressTab
 	}
-	addressTabs, err := l.addressLogic.ListAddressByAddresses(ctx, addresses)
+	addressTabs, err := at.WithContext(ctx).Where(at.Address.In(addresses...)).Find()
 	if err != nil {
-		logc.Errorf(ctx, "ListAddressByAddresses err: %v", err)
+		logc.Errorf(ctx, "InsertWalletsAllTokenATA Find addressTabs err: %v", err)
 		return err
 	}
 	tokenTabs, err := l.tokenLogic.ListAllToken(ctx)

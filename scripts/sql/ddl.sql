@@ -2,24 +2,106 @@ CREATE DATABASE  wallet_eth;
 -- CREATE DATABASE  wallet_sol;
 -- CREATE DATABASE  wallet_sui;
 
--- addresse_tab definition
+
+
+-- address_tab_id_seq definition
+
+-- DROP SEQUENCE address_tab_id_seq;
+
+CREATE SEQUENCE address_tab_id_seq
+	INCREMENT BY 1
+	MINVALUE 1
+	MAXVALUE 9223372036854775807
+	START 1
+	CACHE 1
+	NO CYCLE;
+
+
+-- ata_tab_id_seq definition
+
+-- DROP SEQUENCE ata_tab_id_seq;
+
+CREATE SEQUENCE ata_tab_id_seq
+	INCREMENT BY 1
+	MINVALUE 1
+	MAXVALUE 9223372036854775807
+	START 1
+	CACHE 1
+	NO CYCLE;
+
+
+-- balance_tab_id_seq definition
+
+-- DROP SEQUENCE balance_tab_id_seq;
+
+CREATE SEQUENCE balance_tab_id_seq
+	INCREMENT BY 1
+	MINVALUE 1
+	MAXVALUE 9223372036854775807
+	START 1
+	CACHE 1
+	NO CYCLE;
+
+
+-- token_tab_id_seq definition
+
+-- DROP SEQUENCE token_tab_id_seq;
+
+CREATE SEQUENCE token_tab_id_seq
+	INCREMENT BY 1
+	MINVALUE 1
+	MAXVALUE 9223372036854775807
+	START 1
+	CACHE 1
+	NO CYCLE;
+
+
+-- transaction_raw_tab_id_seq definition
+
+-- DROP SEQUENCE transaction_raw_tab_id_seq;
+
+CREATE SEQUENCE transaction_raw_tab_id_seq
+	INCREMENT BY 1
+	MINVALUE 1
+	MAXVALUE 9223372036854775807
+	START 1
+	CACHE 1
+	NO CYCLE;
+
+
+-- transaction_tab_id_seq definition
+
+-- DROP SEQUENCE transaction_tab_id_seq;
+
+CREATE SEQUENCE transaction_tab_id_seq
+	INCREMENT BY 1
+	MINVALUE 1
+	MAXVALUE 9223372036854775807
+	START 1
+	CACHE 1
+	NO CYCLE;
+
+
+-- address_tab definition
 
 -- Drop table
 
--- DROP TABLE addresse_tab;
+-- DROP TABLE address_tab;
 
-CREATE TABLE addresse_tab (
-	id bigserial NOT NULL,
+
+CREATE TABLE address_tab (
+	id int8 DEFAULT nextval('address_tab_id_seq'::regclass) NOT NULL,
 	address varchar NOT NULL,
-	address_type varchar DEFAULT 'eoa' NOT NULL,
+	address_type varchar DEFAULT 'eoa'::character varying NOT NULL,
 	public_key varchar NOT NULL,
 	create_time timestamp DEFAULT CURRENT_TIMESTAMP NOT NULL,
+	fee_deposit_status varchar DEFAULT ''::character varying NOT NULL,
 	CONSTRAINT addresse_tab_address_key UNIQUE (address),
 	CONSTRAINT addresse_tab_address_type_check CHECK (((address_type)::text = ANY (ARRAY['eoa'::text, 'collect'::text, 'withdraw'::text, 'fee'::text, 'cold'::text]))) NOT VALID,
 	CONSTRAINT addresse_tab_pkey PRIMARY KEY (id)
 );
-CREATE INDEX idx_address_tab_address ON addresse_tab USING btree (address);
-CREATE INDEX idx_address_tab_address_type ON addresse_tab USING btree (address_type);
+CREATE INDEX idx_address_tab_address ON address_tab USING btree (address);
+CREATE INDEX idx_address_tab_address_type ON address_tab USING btree (address_type);
 
 -- balance_tab definition
 
@@ -66,6 +148,7 @@ CREATE TABLE block_tab (
 CREATE INDEX idx_block_tab_block_number ON block_tab USING btree (block_number);
 CREATE INDEX idx_block_tab_timestamp ON block_tab USING btree ("timestamp");
 
+
 -- token_tab definition
 
 -- Drop table
@@ -85,6 +168,7 @@ CREATE TABLE token_tab (
 	CONSTRAINT token_tab_token_address_key UNIQUE (token_address)
 );
 CREATE INDEX token_tab_token_address ON token_tab USING btree (token_address);
+
 -- transaction_raw_tab definition
 
 -- Drop table
@@ -141,7 +225,6 @@ CREATE TABLE transaction_tab (
 	CONSTRAINT transaction_tab_pkey PRIMARY KEY (id)
 );
 CREATE INDEX transaction_tab_hash ON transaction_tab USING btree (hash);
-
 -- ata_tab definition
 
 -- Drop table
@@ -158,3 +241,4 @@ CREATE TABLE ata_tab (
 	CONSTRAINT ata_tab_unique UNIQUE (ata)
 );
 CREATE INDEX ata_tab_address_idx ON ata_tab USING btree (address);
+

@@ -86,8 +86,10 @@ func (s *SolanaClient) GetTransactionsByBlockNum(ctx context.Context, blockNum *
 		logc.Errorf(ctx, "GetTransactionsByBlockNum GetBlock failed, err: %v", err)
 		return nil, nil, err
 	}
+	logc.Infof(ctx, "GetBlock return %v", block)
 	retBlock := &types.Block{
-		BlockNumber: big.NewInt(int64(*block.BlockHeight)),
+		// solana slot, not block height
+		BlockNumber: blockNum,
 		BlockHash:   block.Blockhash.String(),
 		ParentHash:  block.PreviousBlockhash.String(),
 		Timestamp:   block.BlockTime.Time().Unix(),

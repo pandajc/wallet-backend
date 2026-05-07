@@ -90,12 +90,14 @@ func NewChainScannerLogic(svcCtx *svc.ServiceContext,
 func (d *ChainScannerLogic) Prepare(ctx context.Context) {
 	err := d.addressLogic.InitInternalAddressConfig(ctx)
 	if err != nil {
-		panic(err)
+		logc.Errorf(ctx, "InitInternalAddressConfig err: %v", err)
+		return
 	}
 	if d.svcCtx.Config.Business.UseBloomFilter {
 		err := d.bloomFilterMgr.InitBloomFilter(ctx, d.addressLogic, d.ataLogic)
 		if err != nil {
-			panic(err)
+			logc.Errorf(ctx, "InitBloomFilter err: %v", err)
+			return
 		}
 	}
 	d.prepared = true
@@ -103,7 +105,8 @@ func (d *ChainScannerLogic) Prepare(ctx context.Context) {
 
 func (d *ChainScannerLogic) StartInternalTasks(ctx context.Context) {
 	if !d.prepared {
-		panic(errors.New("ChainScannerLogic not prepared"))
+		logc.Errorf(ctx, "ChainScannerLogic not prepared")
+		return
 	}
 	tasks := d.internalLogic.NewInternalTasks(ctx, d.svcCtx)
 	for _, t := range tasks {
@@ -114,7 +117,8 @@ func (d *ChainScannerLogic) StartInternalTasks(ctx context.Context) {
 
 func (d *ChainScannerLogic) StartScan(ctx context.Context) {
 	if !d.prepared {
-		panic(errors.New("ChainScannerLogic not prepared"))
+		logc.Errorf(ctx, "ChainScannerLogic not prepared")
+		return
 	}
 	logc.Infof(ctx, "ChainScannerLogic start")
 
@@ -263,7 +267,7 @@ func (d *ChainScannerLogic) doProcessTx(ctx context.Context, tx *types.Transacti
 	}
 	if txType == constants.TxTypeAbnormal {
 		logc.Errorf(ctx, "Abnormal transaction, from address: %v, to address: %v, tx hash: %v", tx.From, tx.To, tx.Hash)
-		return err
+		return nil
 	}
 	logc.Infof(ctx, "Transaction type: %v, from address: %v, to address: %v, amount:%v, tx hash: %v", txType, tx.From, tx.To, tx.Amount, tx.Hash)
 

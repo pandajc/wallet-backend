@@ -109,6 +109,10 @@ func (l *InternalLogic) collectToken(ctx context.Context, bals []*model.BalanceT
 	bizConf := l.svcCtx.Config.Business
 	toAddress := bizConf.CollectWalletAddresses[0]
 	collectNativeTokenRemainAmount := bizConf.CollectNativeTokenRemainAmount
+	if bizConf.MinNativeTokenAmountForFee == nil {
+		logc.Errorf(ctx, "min native token amount for fee is empty")
+		return
+	}
 	var txDTOs []*types.TransactionDTO
 	for _, b := range bals {
 		threshold, err := l.tokenLogic.GetTokenCollectThreshold(ctx, b.TokenAddress)
@@ -186,6 +190,10 @@ func (l *InternalLogic) DepositFeeTask(ctx context.Context) {
 
 func (l *InternalLogic) depositFee(ctx context.Context, addressTabs []*model.AddressTab) {
 	bizConf := l.svcCtx.Config.Business
+	if bizConf.MinNativeTokenAmountForFee == nil {
+		logc.Errorf(ctx, "min native token amount for fee is empty")
+		return
+	}
 	feeWalletAddr := bizConf.FeeWalletAddresses[0]
 	var txDTOs []*types.TransactionDTO
 	for _, tab := range addressTabs {
