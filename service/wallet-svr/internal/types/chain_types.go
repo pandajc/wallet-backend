@@ -41,6 +41,7 @@ type TransactionConfirmed struct {
 	Status            uint     // 状态（0：失败，1：成功）
 	GasUsed           *big.Int // gas消耗
 	EffectiveGasPrice *big.Int // 有效gas价格，包含小费
+	GasFee            *big.Int // 实际gas费用
 	FailedMsg         string
 }
 

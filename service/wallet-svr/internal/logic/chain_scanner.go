@@ -68,22 +68,31 @@ func NewChainScannerLogic(svcCtx *svc.ServiceContext,
 	if err != nil {
 		panic(fmt.Sprintf("NewLocalDiskQueue persistTxQueue failed: %v", err))
 	}
-
+	blockDeadMsgQueue, err := NewLocalDiskQueue[*types.Transaction]("block_dead_tx")
+	if err != nil {
+		panic(fmt.Sprintf("NewLocalDiskQueue blockDeadMsgQueue failed: %v", err))
+	}
+	persistTxDeadMsgQueue, err := NewLocalDiskQueue[*UpdateTxParams]("persist_tx_dead")
+	if err != nil {
+		panic(fmt.Sprintf("NewLocalDiskQueue persistTxDeadMsgQueue failed: %v", err))
+	}
 	return &ChainScannerLogic{
-		svcCtx:           svcCtx,
-		chainClient:      chainClient,
-		addressLogic:     addressLogic,
-		blockLogic:       blockLogic,
-		transactionLogic: transactionLogic,
-		balanceLogic:     balanceLogic,
-		tokenLogic:       tokenLogic,
-		internalLogic:    internalLogic,
-		ataLogic:         ataLogic,
-		logicAdaptor:     logicAdaptor,
-		bloomFilterMgr:   bloomFilterMgr,
-		blockTxQueue:     blockTxQueue,
-		persistTxQueue:   persistTxQueue,
-		prepared:         false,
+		svcCtx:                svcCtx,
+		chainClient:           chainClient,
+		addressLogic:          addressLogic,
+		blockLogic:            blockLogic,
+		transactionLogic:      transactionLogic,
+		balanceLogic:          balanceLogic,
+		tokenLogic:            tokenLogic,
+		internalLogic:         internalLogic,
+		ataLogic:              ataLogic,
+		logicAdaptor:          logicAdaptor,
+		bloomFilterMgr:        bloomFilterMgr,
+		blockTxQueue:          blockTxQueue,
+		persistTxQueue:        persistTxQueue,
+		blockTxDeadMsgQueue:   blockDeadMsgQueue,
+		persistTxDeadMsgQueue: persistTxDeadMsgQueue,
+		prepared:              false,
 	}
 }
 
@@ -143,6 +152,8 @@ func (d *ChainScannerLogic) ScanTask(ctx context.Context) {
 		return
 	}
 	confirmations := d.svcCtx.Config.Business.Confirmations
+	logc.Infof(ctx, "latestBlockNum %v, lastBlockFromDB %v, confirmations %v",
+		latestBlockNum, lastBlockFromDB, confirmations)
 	latestConfirmedBlockNum := int64(latestBlockNum) - (int64(confirmations)) - 1
 	if confirmations == 0 {
 		latestConfirmedBlockNum = int64(latestBlockNum)
@@ -157,7 +168,7 @@ func (d *ChainScannerLogic) ScanTask(ctx context.Context) {
 	if lastBlockFromDB != nil {
 		fromBlockNum = int64(lastBlockFromDB.BlockNumber + 1)
 	}
-
+	logc.Infof(ctx, "fromBlockNum %v, toBlockNum %v", fromBlockNum, toBlockNum)
 	for i := fromBlockNum; i <= toBlockNum; i++ {
 		transactions, blockDTO, err := d.chainClient.GetTransactionsByBlockNum(ctx, big.NewInt(i))
 		if err != nil {
@@ -241,6 +252,9 @@ func (d *ChainScannerLogic) doProcessTx(ctx context.Context, tx *types.Transacti
 		} else {
 			tx.To = toAtaTab.Address
 			tx.TokenAddress = toAtaTab.TokenAddress
+		}
+		if len(tx.TokenAddress) == 0 {
+			tx.TokenAddress = "unknown_token_address"
 		}
 	}
 	// 判断token是否是系统支持的

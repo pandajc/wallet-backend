@@ -196,13 +196,14 @@ func (e *ETHClient) GetTransactionReceipt(ctx context.Context, txHash string) (*
 		return nil, err
 	}
 	logc.Infof(ctx, "TransactionReceipt: %v", string(jsb))
-
+	gasFee := new(big.Int).Mul(big.NewInt(int64(receipt.GasUsed)), receipt.EffectiveGasPrice)
 	return &types.TransactionConfirmed{
 		BlockNumber:       receipt.BlockNumber,
 		BlockHash:         receipt.BlockHash.Hex(),
 		Hash:              txHash,
 		Status:            uint(receipt.Status),
 		GasUsed:           big.NewInt(int64(receipt.GasUsed)),
+		GasFee:            gasFee,
 		EffectiveGasPrice: receipt.EffectiveGasPrice,
 	}, nil
 }

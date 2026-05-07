@@ -297,6 +297,7 @@ func (s *SuiClient) GetTransactionReceipt(ctx context.Context, hash string) (*ty
 		logc.Errorf(ctx, "SetString checkpoint %v failed", tbr.Checkpoint)
 		return nil, fmt.Errorf("SetString checkpoint %v failed", tbr.Checkpoint)
 	}
+	// todo gasUsed 补充
 	transactionConfirmed := &types.TransactionConfirmed{
 		Hash:        tbr.Digest,
 		Status:      status,

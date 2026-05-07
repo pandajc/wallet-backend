@@ -444,7 +444,7 @@ func (l *TransactionLogic) CreateTxRecord(ctx context.Context, tx *types.Transac
 	}
 
 	// 创建交易记录
-	gasFee := new(big.Int).Mul(confirmed.GasUsed, confirmed.EffectiveGasPrice)
+	gasFee := confirmed.GasFee
 
 	tt := query.TransactionTab
 	if db != nil {

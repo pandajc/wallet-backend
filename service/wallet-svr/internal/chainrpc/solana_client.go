@@ -42,9 +42,19 @@ func (s *SolanaClient) GetBlockNum(ctx context.Context) (int64, error) {
 	slot, err := s.client.GetSlot(ctx, rpc.CommitmentFinalized)
 	if err != nil {
 		logc.Errorf(ctx, "GetBlockNum GetSlot failed, err: %v", err)
+	} else {
+		logc.Infof(ctx, "GetBlockNum GetSlot %v", slot)
+	}
+	firstAvailableBlock, err := s.client.GetFirstAvailableBlock(ctx)
+	if err != nil {
+		logc.Errorf(ctx, "GetBlockNum GetFirstAvailableBlock failed, err: %v", err)
 		return 0, err
 	}
-	return int64(slot), nil
+	logc.Infof(ctx, "GetBlockNum GetFirstAvailableBlock %v", firstAvailableBlock)
+	if slot >= firstAvailableBlock {
+		return int64(slot), nil
+	}
+	return int64(firstAvailableBlock), nil
 }
 
 func (s *SolanaClient) parseAccountMetas(ctx context.Context, msg *solana.Message, inst *solana.CompiledInstruction) (
@@ -65,7 +75,7 @@ func (s *SolanaClient) parseAccountMetas(ctx context.Context, msg *solana.Messag
 	}
 	return accountMetas, nil
 }
-func (s *SolanaClient) decodeInst(ctx context.Context, msg *solana.Message, inst *solana.CompiledInstruction) (
+func (s *SolanaClient) decodeSystemInst(ctx context.Context, msg *solana.Message, inst *solana.CompiledInstruction) (
 	*system.Instruction, error) {
 	accountMetas, err := s.parseAccountMetas(ctx, msg, inst)
 	if err != nil {
@@ -73,6 +83,21 @@ func (s *SolanaClient) decodeInst(ctx context.Context, msg *solana.Message, inst
 		return nil, err
 	}
 	decodedInst, err := system.DecodeInstruction(accountMetas, inst.Data)
+	if err != nil {
+		logc.Errorf(ctx, "DecodeInstruction failed, err: %v", err)
+		return nil, err
+	}
+	return decodedInst, nil
+}
+
+func (s *SolanaClient) decodeTokenInst(ctx context.Context, msg *solana.Message, inst *solana.CompiledInstruction) (
+	*soltoken.Instruction, error) {
+	accountMetas, err := s.parseAccountMetas(ctx, msg, inst)
+	if err != nil {
+		logc.Errorf(ctx, "parseAccountMetas failed, err: %v", err)
+		return nil, err
+	}
+	decodedInst, err := soltoken.DecodeInstruction(accountMetas, inst.Data)
 	if err != nil {
 		logc.Errorf(ctx, "DecodeInstruction failed, err: %v", err)
 		return nil, err
@@ -118,13 +143,12 @@ func (s *SolanaClient) GetTransactionsByBlockNum(ctx context.Context, blockNum *
 				amount  *big.Int = big.NewInt(0)
 				isToken          = false
 			)
-			decodedInst, err := s.decodeInst(ctx, &msg, &inst)
-			if err != nil {
-				logc.Errorf(ctx, "decodeInst failed, err: %v", err)
-				continue
-			}
-			instImpl := decodedInst.Impl
 			if programID == solana.SystemProgramID {
+				decodedInst, err := s.decodeSystemInst(ctx, &msg, &inst)
+				if err != nil {
+					continue
+				}
+				instImpl := decodedInst.Impl
 				if decodedInst.TypeID != ag_binary.TypeIDFromUint32(system.Instruction_Transfer, binary.LittleEndian) {
 					logc.Errorf(ctx, "TypeID %v, expect Instruction_Transfer %v", decodedInst.TypeID.Uint32(), system.Instruction_Transfer)
 					continue
@@ -141,8 +165,13 @@ func (s *SolanaClient) GetTransactionsByBlockNum(ctx context.Context, blockNum *
 					logc.Errorf(ctx, "parseFromAndToFromAccountMetas failed, err: %v", err)
 					continue
 				}
-			} else if programID == solana.TokenProgramID || programID == solana.Token2022ProgramID {
+			} else {
 				isToken = true
+				decodedInst, err := s.decodeTokenInst(ctx, &msg, &inst)
+				if err != nil {
+					continue
+				}
+				instImpl := decodedInst.Impl
 				if decodedInst.TypeID == ag_binary.TypeIDFromUint32(uint32(soltoken.Instruction_Transfer), binary.LittleEndian) {
 					tokenTransferInst, ok := instImpl.(*soltoken.Transfer)
 					if !ok {
@@ -169,7 +198,7 @@ func (s *SolanaClient) GetTransactionsByBlockNum(ctx context.Context, blockNum *
 						continue
 					}
 				} else {
-					logc.Errorf(ctx, "typeID %v not match Instruction_Transfer %v and Instruction_TransferChecked %v",
+					logc.Infof(ctx, "typeID %v not match Instruction_Transfer %v and Instruction_TransferChecked %v",
 						decodedInst.TypeID.Uint32(), soltoken.Instruction_Transfer, soltoken.Instruction_TransferChecked)
 					continue
 
@@ -355,6 +384,7 @@ func (s *SolanaClient) GetTransactionReceipt(ctx context.Context, sig string) (*
 	if statuses == nil || len(statuses.Value) == 0 {
 		return nil, fmt.Errorf("signature %v statuses is nil", sig)
 	}
+	logc.Infof(ctx, "GetSignatureStatuses signature %v statuses: %v", sig, statuses.Value)
 	var retStatus uint
 	status := statuses.Value[0]
 	if status.Err != nil {
@@ -368,8 +398,28 @@ func (s *SolanaClient) GetTransactionReceipt(ctx context.Context, sig string) (*
 			retStatus = 0
 		}
 	}
+	tx, err := s.client.GetTransaction(ctx, signature, &rpc.GetTransactionOpts{
+		Commitment: rpc.CommitmentFinalized,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to get transaction %v: %v", sig, err)
+	}
+	var failedMsg string
+	if tx.Meta.Err != nil {
+		retStatus = 0
+		if metaErr, ok := tx.Meta.Err.(error); ok {
+			failedMsg = metaErr.Error()
+		} else if metaErr, ok := tx.Meta.Err.(string); ok {
+			failedMsg = metaErr
+		}
+
+	} else {
+		retStatus = 1
+	}
 	return &types.TransactionConfirmed{
-		Status: retStatus,
+		Status:    retStatus,
+		GasFee:    big.NewInt(int64(tx.Meta.Fee)),
+		FailedMsg: failedMsg,
 	}, nil
 }
 

@@ -9,7 +9,11 @@ wallet-backend/scripts/sql/ddl.sql
 - solana创建一个测试用的账户
 
 ```bash
-solana-keygen new -o ~/config/solana/key_for_wallet_backend_1.json
+solana-keygen new -o ~/.config/solana/key_for_wallet_backend_1.json
+```
+- 设置默认钱包账户
+```bash
+solana config set -k ~/.config/solana/key_for_wallet_backend_1.json
 ```
 
 - 启动surfpool，调整出块方式为transaction，像anvil那样，方便调试，避免数据库插入很多slot
@@ -20,10 +24,11 @@ surfpool start --offline --db ~/.surfpool/wallet.sqlite --block-production-mode 
 
 - 空投
 ```bash
-solana config set -k ~/.config/solana/key_for_wallet_backend_1.json
 solana airdrop 999999999
 solana balance
 ```
+可以访问surfpool studio网页来空投
+`http://127.0.0.1:18488/`
 
 - 创建几个token，执行几次以下命令，记录token地址
 ```bash
@@ -85,12 +90,15 @@ AddToken
 grpcurl -plaintext -import-path ./service/wallet-svr/pb -proto wallet.proto -d '{  "token_address": ""}' 127.0.0.1:8080 walletsvr.WalletService/AddToken
 ```
 
+- 重启服务
+由于之前的流程一些必要的地址没有创建，系统内任务不会执行，重启服务才能正常充值。
+
 充值
 
 - 原生token充值，给系统内某个钱包地址转账
 
 ```bash
-solana transfer <RECIPIENT_ADDRESS> <AMOUNT>
+solana transfer  --allow-unfunded-recipient <RECIPIENT_ADDRESS> <AMOUNT>
 ```
 
 - 其他token充值
