@@ -18,7 +18,7 @@ import (
 
 type IWalletServiceLogic interface {
 	ApplyAccounts(ctx context.Context, count uint32, addressType string) (accounts []*walletsvr.ApplyAccountsResp_Account, err error)
-	InsertWalletsAtaByTokenAddress(ctx context.Context, addresses []string, tokenAddress string, db *gorm.DB) error
+	InsertWalletsAtaByTokenAddress(ctx context.Context, addresses []string, tokenAddress string, db *gorm.DB) (*walletsvr.InitATAResp, error)
 	InsertWalletsAllTokenATA(ctx context.Context, addresses []string, db *gorm.DB) error
 	InsertInternalWalletsAllTokenATA(ctx context.Context, db *gorm.DB) error
 	AddToken(ctx context.Context, req *walletsvr.AddTokenReq) error
@@ -214,12 +214,13 @@ func (l *WalletServiceLogic) checkAddressCount(addresses []string) error {
 	return nil
 }
 
-func (l *WalletServiceLogic) InsertWalletsAtaByTokenAddress(ctx context.Context, addresses []string, tokenAddress string, db *gorm.DB) error {
+func (l *WalletServiceLogic) InsertWalletsAtaByTokenAddress(ctx context.Context, addresses []string,
+	tokenAddress string, db *gorm.DB) (*walletsvr.InitATAResp, error) {
 	if err := l.checkAddressCount(addresses); err != nil {
-		return err
+		return nil, err
 	}
 	if len(tokenAddress) == 0 {
-		return errs.NewParamErr("tokenAddress is empty")
+		return nil, errs.NewParamErr("tokenAddress is empty")
 	}
 	if db == nil {
 		db = l.svcCtx.DB
@@ -227,34 +228,39 @@ func (l *WalletServiceLogic) InsertWalletsAtaByTokenAddress(ctx context.Context,
 	tokenTab, err := l.tokenLogic.GetTokenByAddress(ctx, tokenAddress)
 	if err != nil {
 		logc.Errorf(ctx, "GetTokenByAddress err: %v", err)
-		return err
+		return nil, err
 	}
 	if tokenTab == nil {
-		return errs.NewParamErr("invalid token address " + tokenAddress)
+		return nil, errs.NewParamErr("invalid token address " + tokenAddress)
 	}
 	addressTabs, err := l.addressLogic.ListAddressByAddresses(ctx, addresses)
 	if err != nil {
 		logc.Errorf(ctx, "ListAddressByAddresses err: %v", err)
-		return err
+		return nil, err
 	}
 	addressMap := make(map[string]bool)
 	for _, addr := range addressTabs {
 		addressMap[addr.Address] = true
 	}
 	var ataTabs []*model.AtaTab
+	var tokenAccounts []*walletsvr.InitATAResp_TokenAccount
 	for _, addr := range addresses {
 		if !addressMap[addr] {
-			return errs.NewParamErr("address not exists " + addr)
+			return nil, errs.NewParamErr("address not exists " + addr)
 		}
 		ata, err := l.chainRpcClient.FindAtaByWalletAndTokenAddress(ctx, addr, tokenAddress)
 		if err != nil {
 			logc.Errorf(ctx, "FindAtaByWalletAndTokenAddress err: %v, tokenAddress: %s, address: %s", err, tokenAddress, addr)
-			return err
+			return nil, err
 		}
 		ataTabs = append(ataTabs, &model.AtaTab{
 			Ata:          ata,
 			TokenAddress: tokenAddress,
 			Address:      addr,
+		})
+		tokenAccounts = append(tokenAccounts, &walletsvr.InitATAResp_TokenAccount{
+			Owner: addr,
+			Ata:   ata,
 		})
 	}
 	if l.svcCtx.Config.Business.UseBloomFilter {
@@ -262,12 +268,19 @@ func (l *WalletServiceLogic) InsertWalletsAtaByTokenAddress(ctx context.Context,
 			l.bloomFilterMgr.Add(ctx, ataTab.Ata)
 		}
 	}
-	return l.ataLogic.BatchCreate(ctx, ataTabs, 1000, db)
+
+	if err = l.ataLogic.BatchCreate(ctx, ataTabs, 1000, db); err != nil {
+		return nil, err
+	}
+	return &walletsvr.InitATAResp{
+		TokenAddress:  tokenAddress,
+		TokenAccounts: tokenAccounts,
+	}, nil
 }
 
 func (l *WalletServiceLogic) AddToken(ctx context.Context, req *walletsvr.AddTokenReq) error {
 
-	err := l.svcCtx.DB.Transaction(func(txDB *gorm.DB) error {
+	return l.svcCtx.DB.Transaction(func(txDB *gorm.DB) error {
 		if err := l.tokenLogic.AddToken(ctx, req.GetTokenAddress(), req.GetCollectThreshold(), txDB); err != nil {
 			logc.Errorf(ctx, "AddToken err: %v", err)
 			return err
@@ -280,8 +293,4 @@ func (l *WalletServiceLogic) AddToken(ctx context.Context, req *walletsvr.AddTok
 		}
 		return nil
 	})
-	if err != nil {
-		return err
-	}
-	return nil
 }

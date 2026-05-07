@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 
+	"wallet-backend/internal/errs"
 	"wallet-backend/service/wallet-svr/internal/config"
 	"wallet-backend/service/wallet-svr/internal/kessokuinject"
 	"wallet-backend/service/wallet-svr/pb/walletsvr"
@@ -14,7 +15,9 @@ import (
 	"github.com/zeromicro/go-zero/core/service"
 	"github.com/zeromicro/go-zero/zrpc"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/reflection"
+	"google.golang.org/grpc/status"
 )
 
 // var configFile = flag.String("f", "etc/wallet.toml", "the config file")
@@ -41,5 +44,17 @@ func main() {
 	})
 	defer s.Stop()
 	fmt.Printf("Starting rpc server at %s...\n", c.ListenOn)
+	s.AddUnaryInterceptors(handleRespErrInterceptor)
 	s.Start()
+}
+
+func handleRespErrInterceptor(ctx context.Context, req any, info *grpc.UnaryServerInfo,
+	handler grpc.UnaryHandler) (any, error) {
+	resp, err := handler(ctx, req)
+	if err != nil {
+		if respErr, ok := err.(*errs.RespErr); ok {
+			return nil, status.Error(codes.Code(respErr.Code), respErr.Msg)
+		}
+	}
+	return resp, err
 }

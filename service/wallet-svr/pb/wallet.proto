@@ -13,12 +13,7 @@ message WithdrawReq {
 
 // Withdraw响应消息
 message WithdrawResp {
- int32 code = 1;
- string msg = 2;
- Data data = 3;
- message Data {
-    string tx_hash = 1; // 交易哈希（如果成功）
- }
+  string tx_hash = 1; // 交易哈希（如果成功）
 }
 
 
@@ -30,9 +25,7 @@ message ApplyAccountsReq {
 
 // ApplyAccounts响应消息
 message ApplyAccountsResp {
-    int32 code = 1;  
-    string msg = 2;
-    repeated Account data = 3;
+    repeated Account accounts = 1;
     message Account {
         string address = 1;  // 生成的地址
         string pub_key = 2;  // 公钥
@@ -47,8 +40,6 @@ message AddTokenReq {
 
 // AddToken响应消息
 message AddTokenResp {
-    int32 code = 1;  
-    string msg = 2;
 }
 
 // InitATAReq 请求消息
@@ -59,8 +50,12 @@ message InitATAReq {
 
 // InitATAResp 响应消息
 message InitATAResp {
-    int32 code = 1;  
-    string msg = 2;
+    string token_address = 1;  // token地址
+    repeated TokenAccount token_accounts = 2;  // token账户列表
+    message TokenAccount {
+        string owner = 1;  // 所有者地址
+        string ata = 2;  // ata地址
+    }
 }
 
 // 钱包服务定义
