@@ -436,6 +436,22 @@ func (d *ChainScannerLogic) updateTx(ctx context.Context, params *types.UpdateTx
 				logc.Infof(ctx, "transaction status is 0, withdraw RollbackLockBalance, tx hash: %v", tx.Hash)
 			}
 
+		} else if txType == constants.TxTypeDepositFee ||
+			txType == constants.TxTypeCollection || txType == constants.TxTypeAllocate {
+			// deposit fee 要更新address_tab 的状态
+			if txType == constants.TxTypeDepositFee {
+				err = d.addressLogic.UpdateFeeDepositStatus(ctx, tx.To, constants.FeeDepositStatusDone, txDB)
+				if err != nil {
+					logc.Errorf(ctx, "updateTx UpdateFeeDepositStatus err: %v, tx hash: %v", err, tx.Hash)
+					return err
+				}
+				logc.Infof(ctx, "updateTx depositfee transaction, UpdateFeeDepositStatus success, address: %v, tx hash: %v", tx.To, tx.Hash)
+			}
+
+			if err := d.checkAndInitBalance(ctx, tx, txDB); err != nil {
+				logc.Errorf(ctx, "checkAndInitBalance err: %v, tx hash: %v", err, tx.Hash)
+				return err
+			}
 		} else {
 			// constants.TxTypeCollection or others
 			logc.Infof(ctx, "Not implemented transaction type: %v, tx hash: %v", txType, tx.Hash)
@@ -451,6 +467,40 @@ func (d *ChainScannerLogic) updateTx(ctx context.Context, params *types.UpdateTx
 		return err
 	}
 	return nil
+}
+
+func (d *ChainScannerLogic) checkAndInitBalance(ctx context.Context, tx *types.Transaction, txDB *gorm.DB) error {
+	hasInternalAddressType := false
+	for _, at := range constants.GetInternalAddressTypes() {
+		if at == constants.AddressType(tx.ToAddressType) {
+			hasInternalAddressType = true
+		}
+	}
+	if !hasInternalAddressType {
+		return nil
+	}
+	// 首次分配资金 to 的 balance_tab 可能没插入，要初始化
+	balance, err := d.balanceLogic.GetBalanceByAddressAndToken(ctx, tx.To, tx.TokenAddress)
+	if err != nil {
+		logc.Errorf(ctx, "GetBalanceByAddressAndToken err: %v, tx hash: %v", err, tx.Hash)
+		return err
+	}
+	if balance != nil {
+		return nil
+	}
+	logc.Infof(ctx, "checkAndInitBalance prepare to init balance tab, to address: %v, token address: %v", tx.To, tx.TokenAddress)
+	balanceTabs := []*model.BalanceTab{
+		{
+			Address:      tx.To,
+			TokenAddress: tx.TokenAddress,
+			AddressType:  tx.ToAddressType,
+			// 内部用的钱包有任务会自动更新链上余额
+			Balance:     decimal.NewFromInt(0),
+			LockBalance: decimal.NewFromInt(0),
+			CreateTime:  time.Now(),
+		},
+	}
+	return d.balanceLogic.BatchCreate(ctx, balanceTabs, 1000, txDB)
 }
 
 func (d *ChainScannerLogic) GetFromAndToAddressTab(ctx context.Context, from string, to string) (*model.AddressTab, *model.AddressTab, error) {

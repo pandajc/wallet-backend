@@ -231,18 +231,45 @@ func (*SolanaClient) parseFromAndToFromAccountMetas(accounts []*solana.AccountMe
 }
 
 func (s *SolanaClient) GetBalance(ctx context.Context, address, tokenAddress string) (*big.Int, error) {
-	publicKey, err := solana.PublicKeyFromBase58(address)
+	if tokenAddress == "" {
+		// native token (SOL)
+		publicKey, err := solana.PublicKeyFromBase58(address)
+		if err != nil {
+			logc.Errorf(ctx, "GetBalance PublicKeyFromBase58 failed, err: %v", err)
+			return nil, err
+		}
+		balance, err := s.client.GetBalance(ctx, publicKey, rpc.CommitmentFinalized)
+		if err != nil {
+			logc.Errorf(ctx, "GetBalance GetBalance failed, err: %v", err)
+			return nil, err
+		}
+		return new(big.Int).SetUint64(balance.Value), nil
+	}
+
+	// SPL Token: 通过 ATA 查询余额
+	ata, err := s.FindAtaByWalletAndTokenAddress(ctx, address, tokenAddress)
+	if err != nil {
+		logc.Errorf(ctx, "GetBalance FindAtaByWalletAndTokenAddress failed, err: %v", err)
+		return nil, err
+	}
+	ataPubKey, err := solana.PublicKeyFromBase58(ata)
 	if err != nil {
 		logc.Errorf(ctx, "GetBalance PublicKeyFromBase58 failed, err: %v", err)
 		return nil, err
 	}
-	balance, err := s.client.GetBalance(ctx, publicKey, rpc.CommitmentFinalized)
+	resp, err := s.client.GetTokenAccountBalance(ctx, ataPubKey, rpc.CommitmentFinalized)
 	if err != nil {
-		logc.Errorf(ctx, "GetBalance GetBalance failed, err: %v", err)
+		if errors.Is(err, rpc.ErrNotFound) {
+			return big.NewInt(0), nil
+		}
+		logc.Errorf(ctx, "GetBalance GetTokenAccountBalance failed, err: %v", err)
 		return nil, err
 	}
-
-	return new(big.Int).SetUint64(balance.Value), nil
+	amount, ok := new(big.Int).SetString(resp.Value.Amount, 10)
+	if !ok {
+		return nil, fmt.Errorf("failed to parse token balance: %s", resp.Value.Amount)
+	}
+	return amount, nil
 }
 
 func (s *SolanaClient) GetFeeInfo(ctx context.Context) (*types.FeeInfo, error) {

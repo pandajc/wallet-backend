@@ -26,6 +26,7 @@ CollectTaskIntervalSeconds   = 30
 AllocateTaskIntervalSeconds  = 30
 DepositFeeTaskIntervalSeconds = 30
 HotToColdTaskIntervalSeconds = 30
+SyncInternalBalanceIntervalSeconds = 10
 # 配置0方便调试
 Confirmations                = 0
 UseBloomFilter               = true

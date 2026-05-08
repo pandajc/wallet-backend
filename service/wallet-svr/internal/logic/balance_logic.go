@@ -24,6 +24,7 @@ type IBalanceLogic interface {
 	ListBalanceByAddressType(ctx context.Context, offset, limit int,
 		addressTypes []constants.AddressType, feeDepositStatuses []constants.FeeDepositStatus) (list []*model.BalanceTab, err error)
 	UpsertBalance(ctx context.Context, address, tokenAddress string, addressType constants.AddressType, amount decimal.Decimal, db *gorm.DB) error
+	SetBalance(ctx context.Context, address, tokenAddress string, amount decimal.Decimal) error
 	ListBalanceByAddress(ctx context.Context, address string, offset, limit int) (list []*model.BalanceTab, err error)
 	GetBalanceByAddressAndToken(ctx context.Context, address, tokenAddress string) (*model.BalanceTab, error)
 	DecreaseLockBalance(ctx context.Context, address, tokenAddress string, amount decimal.Decimal, db *gorm.DB) error
@@ -62,6 +63,13 @@ func (l *BalanceLogic) ListBalanceByAddressType(ctx context.Context, offset, lim
 		joinOnConds = append(joinOnConds, query.AddressTab.FeeDepositStatus.In(fds...))
 	}
 	return bt.WithContext(ctx).LeftJoin(query.AddressTab, joinOnConds...).Where(conds...).Limit(limit).Offset(offset).Find()
+}
+
+func (l *BalanceLogic) SetBalance(ctx context.Context, address, tokenAddress string, amount decimal.Decimal) error {
+	bt := query.BalanceTab
+	_, err := bt.WithContext(ctx).Where(bt.Address.Eq(address), bt.TokenAddress.Eq(tokenAddress)).
+		UpdateSimple(bt.Balance.Value(amount), bt.UpdateTime.Value(time.Now()))
+	return err
 }
 
 func (l *BalanceLogic) UpsertBalance(ctx context.Context, address, tokenAddress string, addressType constants.AddressType,

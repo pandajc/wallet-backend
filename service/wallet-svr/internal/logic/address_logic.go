@@ -17,7 +17,7 @@ type IAddressLogic interface {
 	GetByAddress(ctx context.Context, addr string) (*model.AddressTab, error)
 	ListAddressByAddresses(ctx context.Context, addresses []string) ([]*model.AddressTab, error)
 	GetByID(ctx context.Context, id int64) (*model.AddressTab, error)
-	UpdateFeeDepositStatus(ctx context.Context, addr string, status constants.FeeDepositStatus) error
+	UpdateFeeDepositStatus(ctx context.Context, addr string, status constants.FeeDepositStatus, txDB *gorm.DB) error
 	BatchUpdateFeeDepositStatus(ctx context.Context, addrs []string, status constants.FeeDepositStatus) error
 	ListByFeeDepositStatuses(ctx context.Context, statuses []constants.FeeDepositStatus, offset int, limit int) ([]*model.AddressTab, error)
 	ListByAddressTypes(ctx context.Context, addressTypes []constants.AddressType, offset, limit int) ([]*model.AddressTab, error)
@@ -65,9 +65,12 @@ func (l *AddressLogic) GetByID(ctx context.Context, id int64) (*model.AddressTab
 	return addressTab, nil
 }
 
-func (l *AddressLogic) UpdateFeeDepositStatus(ctx context.Context, addr string, status constants.FeeDepositStatus) error {
+func (l *AddressLogic) UpdateFeeDepositStatus(ctx context.Context, addr string, status constants.FeeDepositStatus, txDB *gorm.DB) error {
 	logc.Infof(ctx, "UpdateFeeDepositStatus addr: %v, FeeDepositStatus: %v", addr, status)
 	tab := query.AddressTab
+	if txDB != nil {
+		tab = &query.Use(txDB).AddressTab
+	}
 	_, err := tab.WithContext(ctx).Where(tab.Address.Eq(addr)).Update(tab.FeeDepositStatus, status.String())
 	if err != nil {
 		return err

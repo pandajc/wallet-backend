@@ -13,7 +13,7 @@ message WithdrawReq {
 
 // Withdraw响应消息
 message WithdrawResp {
-  string tx_hash = 1; // 交易哈希（如果成功）
+
 }
 
 

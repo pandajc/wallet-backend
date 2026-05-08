@@ -46,15 +46,16 @@ func NewInternalLogic(svcCtx *svc.ServiceContext, chainRpcClient chainrpc.IChain
 func (l *InternalLogic) NewInternalTasks(ctx context.Context, svcCtx *svc.ServiceContext) []*TaskScheduler {
 
 	var tasks []*TaskScheduler
-	// conf := svcCtx.Config.Business
-	// tasks = append(tasks, NewTaskScheduler(ctx, time.Duration(conf.CollectTaskIntervalSeconds)*time.Second,
-	// 	1, string(constants.TxTypeCollection), func(ctx context.Context) error { l.CollectTask(ctx); return nil }))
-	// tasks = append(tasks, NewTaskScheduler(ctx, time.Duration(conf.DepositFeeTaskIntervalSeconds)*time.Second,
-	// 	1, string(constants.TxTypeDepositFee), func(ctx context.Context) error { l.DepositFeeTask(ctx); return nil }))
-	// tasks = append(tasks, NewTaskScheduler(ctx, time.Duration(conf.AllocateTaskIntervalSeconds)*time.Second,
-	// 	1, string(constants.TxTypeAllocate), func(ctx context.Context) error { l.AllocateTask(ctx); return nil }))
-	// tasks = append(tasks, NewTaskScheduler(ctx, time.Duration(conf.HotToColdTaskIntervalSeconds)*time.Second, 1, "热钱包迁移", func(ctx context.Context) error { l.HotToColdTask(ctx); return nil }))
-	// todo hot to cold
+	conf := svcCtx.Config.Business
+	tasks = append(tasks, NewTaskScheduler(ctx, time.Duration(conf.CollectTaskIntervalSeconds)*time.Second,
+		1, string(constants.TxTypeCollection), func(ctx context.Context) error { l.CollectTask(ctx); return nil }))
+	tasks = append(tasks, NewTaskScheduler(ctx, time.Duration(conf.DepositFeeTaskIntervalSeconds)*time.Second,
+		1, string(constants.TxTypeDepositFee), func(ctx context.Context) error { l.DepositFeeTask(ctx); return nil }))
+	tasks = append(tasks, NewTaskScheduler(ctx, time.Duration(conf.AllocateTaskIntervalSeconds)*time.Second,
+		1, string(constants.TxTypeAllocate), func(ctx context.Context) error { l.AllocateTask(ctx); return nil }))
+
+	tasks = append(tasks, NewTaskScheduler(ctx, time.Duration(conf.SyncInternalBalanceIntervalSeconds)*time.Second,
+		1, "SyncInternalBalance", func(ctx context.Context) error { l.SyncInternalBalanceTask(ctx); return nil }))
 	tasks = append(tasks, NewTaskScheduler(ctx, 5*time.Second, 1, "SendTransaction", func(ctx context.Context) error {
 		l.SendTxTask(ctx)
 		return nil
@@ -143,14 +144,14 @@ func (l *InternalLogic) collectToken(ctx context.Context, bals []*model.BalanceT
 			}
 			// 未达到归集标准
 			if decimal.NewFromBigInt(tokenBal, 0).Cmp(threshold) <= 0 {
-				logc.Debugf(ctx, "address: %v, token %v balance: %v, threshold: %v", b.Address, b.TokenAddress, tokenBal, threshold)
+				logc.Debugf(ctx, "collectToken address: %v, token %v balance: %v, threshold: %v", b.Address, b.TokenAddress, tokenBal, threshold)
 				continue
 			}
 			// native token 余额不足，需要打手续费
 			if nativeBal.Cmp(bizConf.MinNativeTokenAmountForFee) < 0 {
 				logc.Debugf(ctx, "collectToken address: %v, native token balance: %v, minNativeTokenAmountForFee: %v, native token not enough, needs deposit fee",
 					b.Address, nativeBal, bizConf.MinNativeTokenAmountForFee)
-				err = l.addressLogic.UpdateFeeDepositStatus(ctx, b.Address, constants.FeeDepositStatusTodo)
+				err = l.addressLogic.UpdateFeeDepositStatus(ctx, b.Address, constants.FeeDepositStatusTodo, nil)
 				if err != nil {
 					logc.Errorf(ctx, "collectToken address: %v, UpdateFeeDepositStatus err: %v", b.Address, err)
 				}
@@ -161,7 +162,7 @@ func (l *InternalLogic) collectToken(ctx context.Context, bals []*model.BalanceT
 		if amount == nil {
 			continue
 		}
-		logc.Infof(ctx, "collectToken address: %v, collect token: %v, amount: %v", b.Address, b.TokenAddress, amount)
+		logc.Infof(ctx, "collectToken prepare transaction, address: %v, collect token: %v, amount: %v", b.Address, b.TokenAddress, amount)
 		txDTOs = append(txDTOs, &types.TransactionDTO{
 			Txtype:       constants.TxTypeCollection,
 			FromAddress:  b.Address,
@@ -200,6 +201,8 @@ func (l *InternalLogic) depositFee(ctx context.Context, addressTabs []*model.Add
 		logc.Errorf(ctx, "depositFee min native token amount for fee is empty")
 		return
 	}
+	// x 10倍够用几次，避免经常打手续费
+	amount := big.NewInt(0).Mul(bizConf.MinNativeTokenAmountForFee, big.NewInt(10))
 	feeWalletAddr := bizConf.FeeWalletAddresses[0]
 	var txDTOs []*types.TransactionDTO
 	for _, tab := range addressTabs {
@@ -208,7 +211,7 @@ func (l *InternalLogic) depositFee(ctx context.Context, addressTabs []*model.Add
 			FromAddress:  feeWalletAddr,
 			ToAddress:    tab.Address,
 			TokenAddress: "",
-			Amount:       bizConf.MinNativeTokenAmountForFee,
+			Amount:       amount,
 		})
 	}
 	err := l.transactionLogic.BatchCreateNoSignTransaction(ctx, txDTOs)
@@ -217,8 +220,8 @@ func (l *InternalLogic) depositFee(ctx context.Context, addressTabs []*model.Add
 		return
 	}
 	var addressList []string
-	for _, txDTO := range txDTOs {
-		addressList = append(addressList, txDTO.FromAddress)
+	for _, tab := range addressTabs {
+		addressList = append(addressList, tab.Address)
 	}
 	// todo retry
 	err = l.addressLogic.BatchUpdateFeeDepositStatus(ctx, addressList, constants.FeeDepositStatusPending)
@@ -277,6 +280,10 @@ func (l *InternalLogic) AllocateTask(ctx context.Context) {
 				return nil, nil
 			}
 			for _, b := range bals {
+				if len(b.TokenAddress) > 0 && wal.to == feeWalletAddr {
+					// 手续费钱包不用分配spl token
+					continue
+				}
 				bal, err := l.chainRpcClient.GetBalance(ctx, collectWalletAddr, b.TokenAddress)
 				if err != nil {
 					logc.Errorf(ctx, "GetBalance err: %v", err)
@@ -287,6 +294,7 @@ func (l *InternalLogic) AllocateTask(ctx context.Context) {
 				}
 				balDecimal := decimal.NewFromBigInt(bal, 0)
 				amount := MultiplyBigIntWithFloat(balDecimal.BigInt(), float64(wal.rate))
+				logc.Infof(ctx, "allocate task prepare transaction, address: %v, token %v, amount: %v", b.Address, b.TokenAddress, amount)
 				txDTOs = append(txDTOs, &types.TransactionDTO{
 					Txtype:       wal.txType,
 					FromAddress:  collectWalletAddr,
@@ -334,7 +342,7 @@ func PaginatedLoop(ctx context.Context, limit int,
 		// 执行分页查询
 		result, err := paginatedProcessFunc(ctx, offset, limit)
 		if err != nil {
-			logc.Errorf(ctx, "paginatedQueryFunc err: %v", err)
+			logc.Errorf(ctx, "paginatedProcessFunc err: %v", err)
 			continue
 		}
 		if slice, ok := result.([]interface{}); ok {
@@ -348,4 +356,33 @@ func PaginatedLoop(ctx context.Context, limit int,
 	}
 
 	return nil
+}
+
+func (l *InternalLogic) SyncInternalBalanceTask(ctx context.Context) {
+	internalTypes := constants.GetInternalAddressTypes()
+	offset := 0
+	limit := 100
+	for {
+		balances, err := l.balanceLogic.ListBalanceByAddressType(ctx, offset, limit, internalTypes, nil)
+		if err != nil {
+			logc.Errorf(ctx, "SyncInternalBalanceTask ListBalanceByAddressType err: %v", err)
+			return
+		}
+		if len(balances) == 0 {
+			break
+		}
+		for _, b := range balances {
+			chainBal, err := l.chainRpcClient.GetBalance(ctx, b.Address, b.TokenAddress)
+			if err != nil {
+				logc.Errorf(ctx, "SyncInternalBalanceTask GetBalance err: %v, address: %s, token: %s", err, b.Address, b.TokenAddress)
+				continue
+			}
+			logc.Debugf(ctx, "SyncInternalBalanceTask address: %s, token: %s, chainBal: %s", b.Address, b.TokenAddress, chainBal)
+			if err := l.balanceLogic.SetBalance(ctx, b.Address, b.TokenAddress, decimal.NewFromBigInt(chainBal, 0)); err != nil {
+				logc.Errorf(ctx, "SyncInternalBalanceTask SetBalance err: %v, address: %s, token: %s", err, b.Address, b.TokenAddress)
+			}
+		}
+		offset += limit
+	}
+	logc.Infof(ctx, "SyncInternalBalanceTask done")
 }

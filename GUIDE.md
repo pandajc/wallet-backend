@@ -118,7 +118,7 @@ spl-token transfer  --fund-recipient <TOKEN_MINT_ADDRESS> <TOKEN_AMOUNT> <RECIPI
 
 - 提现，调用提现接口
 
-保证专用的提现钱包的各种token余额充足， 给提现钱包转账
+保证专用的提现钱包的各种token余额充足，保证手续费native token 余额充足，向他们转账
 ```bash
 solana transfer  --allow-unfunded-recipient <RECIPIENT_ADDRESS> <AMOUNT>
 spl-token transfer  --fund-recipient <TOKEN_MINT_ADDRESS> <TOKEN_AMOUNT> <RECIPIENT_WALLET_ADDRESS>
