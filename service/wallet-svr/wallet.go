@@ -30,6 +30,7 @@ func main() {
 	conf.MustLoad(fmt.Sprintf("etc/wallet-%s.toml", *chain), c)
 	fmt.Printf("Config: %v\n", c)
 	var logConf logc.LogConf
+	logConf.Encoding = "plain"
 	logc.MustSetup(logConf)
 	ctx := context.Background()
 	app := kessokuinject.InitializeApp(c, ctx)

@@ -111,6 +111,19 @@ const (
 	SigAlgED25519 SigAlg = "ED25519"
 )
 
+func GetSigAlgByChain(chainName string) SigAlg {
+	switch chainName {
+	case ChainNameSolana:
+		return SigAlgED25519
+	case ChainNameEthereum:
+		return SigAlgEcdsa
+	case ChainNameSui:
+		return SigAlgED25519
+	default:
+		return SigAlgEcdsa
+	}
+}
+
 type FeeDepositStatus string
 
 const (

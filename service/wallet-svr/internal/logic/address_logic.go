@@ -191,5 +191,6 @@ func (l *AddressLogic) InitInternalAddressConfig(ctx context.Context) error {
 		return errors.New("cold wallet addresses is empty")
 	}
 	logc.Infof(ctx, "InitInternalAddressConfig bizConf: %v", bizConf)
+	l.svcCtx.Config.Business = bizConf
 	return nil
 }

@@ -118,6 +118,13 @@ spl-token transfer  --fund-recipient <TOKEN_MINT_ADDRESS> <TOKEN_AMOUNT> <RECIPI
 
 - 提现，调用提现接口
 
+保证专用的提现钱包的各种token余额充足， 给提现钱包转账
 ```bash
-
+solana transfer  --allow-unfunded-recipient <RECIPIENT_ADDRESS> <AMOUNT>
+spl-token transfer  --fund-recipient <TOKEN_MINT_ADDRESS> <TOKEN_AMOUNT> <RECIPIENT_WALLET_ADDRESS>
 ```
+
+
+solana transfer  --allow-unfunded-recipient gDjd6sQeQYjpUv843rGN6yME6EQoqenaNtyF2Mns7ri 999999
+spl-token transfer  --fund-recipient Cb5buLyLF3xhVEYrFXp5Zyq6Vkaver45ndkuVtbyNgJq 999999 gDjd6sQeQYjpUv843rGN6yME6EQoqenaNtyF2Mns7ri
+spl-token transfer  --fund-recipient HNh694i6yoD29gTxBHWfFdwBfJv5PJNPQxKJsnuPM62o 999999 gDjd6sQeQYjpUv843rGN6yME6EQoqenaNtyF2Mns7ri

@@ -12,15 +12,17 @@ type Wallet struct {
 }
 
 type Transaction struct {
-	BlockNumber  *big.Int // 区块号
-	BlockHash    string   // 区块哈希
-	Hash         string   // 交易hash
-	From         string   // 交易者
-	To           string   // 接收者
-	Status       uint     // 状态（0：未完成，1：已完成）
-	TokenAddress string   // 合约地址
-	Amount       *big.Int // 交易额
-	IsToken      bool
+	BlockNumber     *big.Int // 区块号
+	BlockHash       string   // 区块哈希
+	Hash            string   // 交易hash
+	From            string   // 交易者
+	To              string   // 接收者
+	FromAddressType string
+	ToAddressType   string
+	Status          uint     // 状态（0：未完成，1：已完成）
+	TokenAddress    string   // 合约地址
+	Amount          *big.Int // 交易额
+	IsToken         bool
 	// GasFee       *big.Int // gas费
 	// GasPrice *big.Int // 每单位gas价格
 	Nonce     uint64 // 交易nonce
@@ -86,4 +88,10 @@ type TokenInfo struct {
 	Name     string
 	Decimals uint8
 	Symbol   string
+}
+
+type UpdateTxParams struct {
+	Tx        *Transaction
+	Confirmed *TransactionConfirmed
+	TxType    constants.TransactionType
 }

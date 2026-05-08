@@ -42,8 +42,8 @@ type ChainScannerLogic struct {
 
 	blockTxQueue          IQueue[*types.Transaction]
 	blockTxDeadMsgQueue   IQueue[*types.Transaction]
-	persistTxQueue        IQueue[*UpdateTxParams]
-	persistTxDeadMsgQueue IQueue[*UpdateTxParams]
+	persistTxQueue        IQueue[*types.UpdateTxParams]
+	persistTxDeadMsgQueue IQueue[*types.UpdateTxParams]
 }
 
 func NewChainScannerLogic(svcCtx *svc.ServiceContext,
@@ -64,7 +64,7 @@ func NewChainScannerLogic(svcCtx *svc.ServiceContext,
 		panic(fmt.Sprintf("NewLocalDiskQueue blockTxQueue failed: %v", err))
 	}
 
-	persistTxQueue, err := NewLocalDiskQueue[*UpdateTxParams]("persist_tx")
+	persistTxQueue, err := NewLocalDiskQueue[*types.UpdateTxParams]("persist_tx")
 	if err != nil {
 		panic(fmt.Sprintf("NewLocalDiskQueue persistTxQueue failed: %v", err))
 	}
@@ -72,7 +72,7 @@ func NewChainScannerLogic(svcCtx *svc.ServiceContext,
 	if err != nil {
 		panic(fmt.Sprintf("NewLocalDiskQueue blockDeadMsgQueue failed: %v", err))
 	}
-	persistTxDeadMsgQueue, err := NewLocalDiskQueue[*UpdateTxParams]("persist_tx_dead")
+	persistTxDeadMsgQueue, err := NewLocalDiskQueue[*types.UpdateTxParams]("persist_tx_dead")
 	if err != nil {
 		panic(fmt.Sprintf("NewLocalDiskQueue persistTxDeadMsgQueue failed: %v", err))
 	}
@@ -265,7 +265,7 @@ func (d *ChainScannerLogic) doProcessTx(ctx context.Context, tx *types.Transacti
 			return err
 		}
 		if token == nil {
-			logc.Infof(ctx, "token %v not support, hash: %v", tx.TokenAddress, tx.Hash)
+			logc.Infof(ctx, "doProcessTx token %v not support, hash: %v", tx.TokenAddress, tx.Hash)
 			return nil
 		}
 	}
@@ -295,10 +295,16 @@ func (d *ChainScannerLogic) doProcessTx(ctx context.Context, tx *types.Transacti
 		return err
 	}
 	if confirmed.Status == 0 {
-		logc.Infof(ctx, "Transaction failed, tx hash: %v", tx.Hash)
+		logc.Infof(ctx, "Transaction status failed, tx hash: %v", tx.Hash)
+	}
+	if fromAddressTab != nil {
+		tx.FromAddressType = fromAddressTab.AddressType
+	}
+	if toAddressTab != nil {
+		tx.ToAddressType = toAddressTab.AddressType
 	}
 	// 发送到持久化队列
-	err = d.persistTxQueue.Send(ctx, &UpdateTxParams{
+	err = d.persistTxQueue.Send(ctx, &types.UpdateTxParams{
 		Tx:        tx,
 		Confirmed: confirmed,
 		TxType:    txType,
@@ -325,13 +331,7 @@ func (d *ChainScannerLogic) getFromAndToAtaTab(ctx context.Context, fromAta, toA
 	return fromAtaTab, toAtaTab, nil
 }
 
-type UpdateTxParams struct {
-	Tx        *types.Transaction
-	Confirmed *types.TransactionConfirmed
-	TxType    constants.TransactionType
-}
-
-func (d *ChainScannerLogic) updateTxWithRetry(ctx context.Context, params *UpdateTxParams) error {
+func (d *ChainScannerLogic) updateTxWithRetry(ctx context.Context, params *types.UpdateTxParams) error {
 	err := retry.Do(
 		func() error {
 			return d.updateTx(ctx, params)
@@ -356,7 +356,7 @@ func (d *ChainScannerLogic) updateTxWithRetry(ctx context.Context, params *Updat
 	return err
 }
 
-func (d *ChainScannerLogic) updateTx(ctx context.Context, params *UpdateTxParams) error {
+func (d *ChainScannerLogic) updateTx(ctx context.Context, params *types.UpdateTxParams) error {
 
 	tx := params.Tx
 	confirmed := params.Confirmed
@@ -374,13 +374,19 @@ func (d *ChainScannerLogic) updateTx(ctx context.Context, params *UpdateTxParams
 			}
 		}
 
-		err = d.transactionLogic.CreateTxRecord(ctx, tx, confirmed, txDB)
+		err = d.transactionLogic.CreateTxRecord(ctx, params, txDB)
 		if err != nil {
 			logc.Errorf(ctx, "CreateTxRecord err: %v, tx hash: %v", err, tx.Hash)
 			return err
 		}
 		if txType == constants.TxTypeDeposit {
-			err = d.balanceLogic.UpsertBalance(ctx, tx.To, tx.TokenAddress, constants.AddressTypeEOA,
+			var addressType constants.AddressType
+			if len(tx.ToAddressType) > 0 {
+				addressType = constants.AddressType(tx.ToAddressType)
+			} else {
+				addressType = constants.AddressTypeEOA
+			}
+			err = d.balanceLogic.UpsertBalance(ctx, tx.To, tx.TokenAddress, addressType,
 				decimal.NewFromBigInt(tx.Amount, 0), txDB)
 			if err != nil {
 				logc.Errorf(ctx, "UpsertBalance err: %v, tx hash: %v", err, tx.Hash)

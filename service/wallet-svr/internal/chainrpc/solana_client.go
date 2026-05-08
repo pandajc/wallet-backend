@@ -368,6 +368,7 @@ func (s *SolanaClient) SendTransaction(ctx context.Context, rawTxWithSigEncoded 
 		logc.Errorf(ctx, "SendTransaction SendTransaction failed, err: %v", err)
 		return "", err
 	}
+	logc.Infof(ctx, "SendTransaction finished, sig: %v", sig)
 	return sig.String(), nil
 }
 
@@ -417,9 +418,11 @@ func (s *SolanaClient) GetTransactionReceipt(ctx context.Context, sig string) (*
 		retStatus = 1
 	}
 	return &types.TransactionConfirmed{
-		Status:    retStatus,
-		GasFee:    big.NewInt(int64(tx.Meta.Fee)),
-		FailedMsg: failedMsg,
+		Status:      retStatus,
+		GasFee:      big.NewInt(int64(tx.Meta.Fee)),
+		FailedMsg:   failedMsg,
+		Hash:        sig,
+		BlockNumber: big.NewInt(int64(tx.Slot)),
 	}, nil
 }
 

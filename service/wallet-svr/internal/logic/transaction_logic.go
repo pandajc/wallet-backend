@@ -25,7 +25,7 @@ type ITransactionLogic interface {
 	BatchCreateNoSignTransaction(ctx context.Context, txs []*types.TransactionDTO) error
 	Withdraw(ctx context.Context, req *walletsvr.WithdrawReq) error
 	UpdateRawTxStatus(ctx context.Context, tx *types.Transaction, confirmed *types.TransactionConfirmed, db *gorm.DB) error
-	CreateTxRecord(ctx context.Context, tx *types.Transaction, confirmed *types.TransactionConfirmed, db *gorm.DB) error
+	CreateTxRecord(ctx context.Context, params *types.UpdateTxParams, db *gorm.DB) error
 	GetRawTransactionByHash(ctx context.Context, hash string) (*model.TransactionRawTab, error)
 	SendRawTransaction(ctx context.Context, txID int64) error
 	ListRawTxsByPage(ctx context.Context, status []constants.TxStatus, offset int, limit int) ([]*model.TransactionRawTab, error)
@@ -247,16 +247,16 @@ func (l *TransactionLogic) GetRawTransactionByHash(ctx context.Context, hash str
 func (l *TransactionLogic) SendRawTransaction(ctx context.Context, txID int64) error {
 	tx, err := l.GetRawTransaction(ctx, txID)
 	if err != nil {
-		logc.Errorf(ctx, "GetRawTransaction err: %v", err)
+		logc.Errorf(ctx, "SendRawTransaction GetRawTransaction err: %v", err)
 		return err
 	}
 	if tx == nil {
-		return fmt.Errorf("transaction not found, txID: %v", txID)
+		return fmt.Errorf("SendRawTransaction transaction not found, txID: %v", txID)
 	}
 	// 获取账户下一个nonce
 	nonce, err := l.chainRpc.GetAccountNextNonce(ctx, tx.FromAddress)
 	if err != nil {
-		logc.Errorf(ctx, "GetAccountNextNonce err: %v", err)
+		logc.Errorf(ctx, "SendRawTransaction GetAccountNextNonce err: %v", err)
 		return err
 	}
 
@@ -271,30 +271,31 @@ func (l *TransactionLogic) SendRawTransaction(ctx context.Context, txID int64) e
 		MaxPriorityFeePerGas: tx.MaxPriorityFeePerGas.BigInt(),
 	})
 	if err != nil {
-		logc.Errorf(ctx, "BuildRawTx err: %v", err)
+		logc.Errorf(ctx, "SendRawTransaction BuildRawTx err: %v", err)
 		return err
 	}
 	addressTab, err := l.addressLogic.GetByAddress(ctx, tx.FromAddress)
 	if err != nil {
-		logc.Errorf(ctx, "GetByAddress err: %v", err)
+		logc.Errorf(ctx, "SendRawTransaction GetByAddress err: %v", err)
 		return err
 	}
 	if addressTab == nil {
-		return fmt.Errorf("user address not found, address: %s", tx.FromAddress)
+		return fmt.Errorf("SendRawTransaction user address not found, address: %s", tx.FromAddress)
 	}
 	if len(addressTab.PublicKey) == 0 {
-		return fmt.Errorf("user public key not found, address: %s", tx.FromAddress)
+		return fmt.Errorf("SendRawTransaction user public key not found, address: %s", tx.FromAddress)
 	}
-	signResp, err := l.sigRpc.Sign(ctx, constants.SigAlgEcdsa, addressTab.PublicKey, rawTxHex)
-
+	alg := constants.GetSigAlgByChain(l.svcCtx.Config.Chain.ChainName)
+	signResp, err := l.sigRpc.Sign(ctx, alg, addressTab.PublicKey, rawTxHex)
+	logc.Infof(ctx, "SendRawTransaction Sign resp: %v, txID: %v", signResp, tx.ID)
 	if err != nil {
-		logc.Errorf(ctx, "Sign err: %v", err)
+		logc.Errorf(ctx, "SendRawTransaction Sign err: %v", err)
 		return err
 	}
 	txWithSigStr := signResp.Data
 	txHash, err := l.chainRpc.SendTransaction(ctx, signResp.Data, []string{signResp.Signature})
 	if err != nil {
-		logc.Errorf(ctx, "SendTransaction err: %v", err)
+		logc.Errorf(ctx, "SendRawTransaction SendTransaction err: %v", err)
 		return err
 	}
 	status := string(constants.TxStatusBroadcasted)
@@ -369,13 +370,8 @@ func (l *TransactionLogic) Withdraw(ctx context.Context, req *walletsvr.Withdraw
 		return errs.ErrInsufficientBalance
 	}
 	withdrawWallet := l.svcCtx.Config.Business.WithdrawWalletAddresses[0]
-	fromAddress, err := l.chainRpc.FindAtaByWalletAndTokenAddress(ctx, withdrawWallet, token)
-	if err != nil {
-		logc.Errorf(ctx, "FindAtaByWalletAndTokenAddress err: %v", err)
-		return err
-	}
 	tx := &types.TransactionDTO{
-		FromAddress:  fromAddress,
+		FromAddress:  withdrawWallet,
 		ToAddress:    req.To,
 		TokenAddress: token,
 		Amount:       amount,
@@ -436,16 +432,15 @@ func (l *TransactionLogic) UpdateRawTxStatus(ctx context.Context, tx *types.Tran
 }
 
 // 创建交易记录
-func (l *TransactionLogic) CreateTxRecord(ctx context.Context, tx *types.Transaction,
-	confirmed *types.TransactionConfirmed, db *gorm.DB) error {
-	logc.Infof(ctx, "CreateTxRecord tx: %v, confirmed: %v", tx, confirmed)
-	if tx == nil || confirmed == nil {
+func (l *TransactionLogic) CreateTxRecord(ctx context.Context, params *types.UpdateTxParams, db *gorm.DB) error {
+	logc.Infof(ctx, "CreateTxRecord tx: %v, confirmed: %v", params.Tx, params.Confirmed)
+	if params.Tx == nil || params.Confirmed == nil {
 		return errors.New("transaction or confirmed is nil")
 	}
 
 	// 创建交易记录
-	gasFee := confirmed.GasFee
-
+	tx := params.Tx
+	confirmed := params.Confirmed
 	tt := query.TransactionTab
 	if db != nil {
 		tt = &query.Use(db).TransactionTab
@@ -458,7 +453,8 @@ func (l *TransactionLogic) CreateTxRecord(ctx context.Context, tx *types.Transac
 		FromAddress:  tx.From,
 		ToAddress:    tx.To,
 		TokenAddress: tx.TokenAddress,
-		Fee:          decimal.NewFromBigInt(gasFee, 0),
+		TxType:       string(params.TxType),
+		Fee:          decimal.NewFromBigInt(confirmed.GasFee, 0),
 		Amount:       decimal.NewFromBigInt(tx.Amount, 0),
 		Status:       int32(confirmed.Status),
 		CreateTime:   time.Now(),

@@ -2,6 +2,7 @@ package logic
 
 import (
 	"context"
+	"errors"
 
 	"time"
 	"wallet-backend/internal/constants"
@@ -23,6 +24,7 @@ type IWalletServiceLogic interface {
 	InsertWalletsAllTokenATA(ctx context.Context, addresses []string, db *gorm.DB) error
 	InsertInternalWalletsAllTokenATA(ctx context.Context, db *gorm.DB) error
 	AddToken(ctx context.Context, req *walletsvr.AddTokenReq) error
+	InsertInternalWalletsAtaByTokenAddress(ctx context.Context, tokenAddress string, db *gorm.DB) error
 }
 
 type WalletServiceLogic struct {
@@ -64,7 +66,7 @@ func (l *WalletServiceLogic) ApplyAccounts(ctx context.Context, count uint32, ad
 	needsInitAta := addressType != constants.AddressTypeEOA.String() && l.svcCtx.Config.Chain.ChainName == constants.ChainNameSolana
 
 	total := int(count)
-	alg := l.getSigAlgByChain()
+	alg := constants.GetSigAlgByChain(l.svcCtx.Config.Chain.ChainName)
 	pubKeys, err := l.sigRPCClient.GenerateKeyPairs(ctx, total, alg)
 	if err != nil {
 		logc.Errorf(ctx, "ApplyAccounts call GenerateKeyPairs err: %v", err)
@@ -125,20 +127,6 @@ func (l *WalletServiceLogic) ApplyAccounts(ctx context.Context, count uint32, ad
 		return nil, err
 	}
 	return accounts, err
-}
-
-func (l *WalletServiceLogic) getSigAlgByChain() constants.SigAlg {
-	chainName := l.svcCtx.Config.Chain.ChainName
-	switch chainName {
-	case constants.ChainNameSolana:
-		return constants.SigAlgED25519
-	case constants.ChainNameEthereum:
-		return constants.SigAlgEcdsa
-	case constants.ChainNameSui:
-		return constants.SigAlgED25519
-	default:
-		return constants.SigAlgEcdsa
-	}
 }
 
 func (l *WalletServiceLogic) InsertInternalWalletsAllTokenATA(ctx context.Context, db *gorm.DB) error {
@@ -217,6 +205,24 @@ func (l *WalletServiceLogic) checkAddressCount(addresses []string) error {
 	return nil
 }
 
+func (l *WalletServiceLogic) InsertInternalWalletsAtaByTokenAddress(ctx context.Context, tokenAddress string, db *gorm.DB) error {
+	addressTabs, err := l.addressLogic.ListByAddressTypes(ctx, []constants.AddressType{constants.AddressTypeCollect,
+		constants.AddressTypeWithdraw, constants.AddressTypeFee, constants.AddressTypeCold}, 0, 1000)
+	if err != nil {
+		logc.Errorf(ctx, "InsertInternalWalletsAtaByTokenAddress call ListByAddressTypes err: %v", err)
+		return err
+	}
+	var addresses []string
+	for _, addr := range addressTabs {
+		addresses = append(addresses, addr.Address)
+	}
+	if _, err := l.InsertWalletsAtaByTokenAddress(ctx, addresses, tokenAddress, db); err != nil {
+		logc.Errorf(ctx, "InsertInternalWalletsAtaByTokenAddress call InsertWalletsAtaByTokenAddress err: %v", err)
+		return err
+	}
+	return nil
+}
+
 func (l *WalletServiceLogic) InsertWalletsAtaByTokenAddress(ctx context.Context, addresses []string,
 	tokenAddress string, db *gorm.DB) (*walletsvr.InitATAResp, error) {
 	if err := l.checkAddressCount(addresses); err != nil {
@@ -225,22 +231,28 @@ func (l *WalletServiceLogic) InsertWalletsAtaByTokenAddress(ctx context.Context,
 	if len(tokenAddress) == 0 {
 		return nil, errs.NewParamErr("tokenAddress is empty")
 	}
-	if db == nil {
-		db = l.svcCtx.DB
+	tt := query.TokenTab
+	if db != nil {
+		tt = &query.Use(db).TokenTab
 	}
-	tokenTab, err := l.tokenLogic.GetTokenByAddress(ctx, tokenAddress)
+	_, err := tt.WithContext(ctx).Where(query.TokenTab.TokenAddress.Eq(tokenAddress)).First()
 	if err != nil {
-		logc.Errorf(ctx, "GetTokenByAddress err: %v", err)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, errs.NewParamErr("invalid token address " + tokenAddress)
+		}
+		logc.Errorf(ctx, "InsertWalletsAtaByTokenAddress Find err: %v", err)
 		return nil, err
 	}
-	if tokenTab == nil {
-		return nil, errs.NewParamErr("invalid token address " + tokenAddress)
+	at := query.AddressTab
+	if db != nil {
+		at = &query.Use(db).AddressTab
 	}
-	addressTabs, err := l.addressLogic.ListAddressByAddresses(ctx, addresses)
+	addressTabs, err := at.WithContext(ctx).Where(at.Address.In(addresses...)).Find()
 	if err != nil {
-		logc.Errorf(ctx, "ListAddressByAddresses err: %v", err)
+		logc.Errorf(ctx, "InsertWalletsAtaByTokenAddress Find addressTabs err: %v", err)
 		return nil, err
 	}
+
 	addressMap := make(map[string]bool)
 	for _, addr := range addressTabs {
 		addressMap[addr.Address] = true
@@ -289,8 +301,8 @@ func (l *WalletServiceLogic) AddToken(ctx context.Context, req *walletsvr.AddTok
 			return err
 		}
 		if l.svcCtx.Config.Chain.ChainName == constants.ChainNameSolana {
-			if err := l.InsertInternalWalletsAllTokenATA(ctx, txDB); err != nil {
-				logc.Errorf(ctx, "InsertInternalWalletsAllTokenATA err: %v", err)
+			if err := l.InsertInternalWalletsAtaByTokenAddress(ctx, req.GetTokenAddress(), txDB); err != nil {
+				logc.Errorf(ctx, "InsertInternalWalletsAtaByTokenAddress err: %v", err)
 				return err
 			}
 		}

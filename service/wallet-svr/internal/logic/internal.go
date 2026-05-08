@@ -110,25 +110,27 @@ func (l *InternalLogic) collectToken(ctx context.Context, bals []*model.BalanceT
 	toAddress := bizConf.CollectWalletAddresses[0]
 	collectNativeTokenRemainAmount := bizConf.CollectNativeTokenRemainAmount
 	if bizConf.MinNativeTokenAmountForFee == nil {
-		logc.Errorf(ctx, "min native token amount for fee is empty")
+		logc.Errorf(ctx, "collectToken min native token amount for fee is empty")
 		return
 	}
 	var txDTOs []*types.TransactionDTO
 	for _, b := range bals {
 		threshold, err := l.tokenLogic.GetTokenCollectThreshold(ctx, b.TokenAddress)
 		if err != nil {
-			logc.Errorf(ctx, "GetTokenCollectThreshold err: %v", err)
+			logc.Errorf(ctx, "collectToken GetTokenCollectThreshold err: %v, tokenAddress: %v", err, b.TokenAddress)
 			continue
 		}
 		nativeBal, err := l.chainRpcClient.GetBalance(ctx, b.Address, "")
 		if err != nil {
-			logc.Errorf(ctx, "GetBalance err: %v", err)
+			logc.Errorf(ctx, "collectToken GetBalance err: %v, address: %v", err, b.Address)
 			continue
 		}
 		var amount *big.Int
 		if utils.IsNativeToken(b.TokenAddress) {
 			// 减掉
 			if decimal.NewFromBigInt(big.NewInt(0).Sub(nativeBal, collectNativeTokenRemainAmount), 0).Compare(threshold) < 0 {
+				logc.Debugf(ctx, "collectToken address: %v, native token balance: %v, collectNativeTokenRemainAmount: %v, threshold: %v, not enough",
+					b.Address, nativeBal, collectNativeTokenRemainAmount, threshold)
 				continue
 			}
 			amount = big.NewInt(0).Sub(nativeBal, collectNativeTokenRemainAmount)
@@ -136,18 +138,21 @@ func (l *InternalLogic) collectToken(ctx context.Context, bals []*model.BalanceT
 		} else {
 			tokenBal, err := l.chainRpcClient.GetBalance(ctx, b.Address, b.TokenAddress)
 			if err != nil {
-				logc.Errorf(ctx, "GetBalance err: %v", err)
+				logc.Errorf(ctx, "collectToken GetBalance err: %v, address: %v, tokenAddress: %v", err, b.Address, b.TokenAddress)
 				continue
 			}
 			// 未达到归集标准
 			if decimal.NewFromBigInt(tokenBal, 0).Cmp(threshold) <= 0 {
+				logc.Debugf(ctx, "address: %v, token %v balance: %v, threshold: %v", b.Address, b.TokenAddress, tokenBal, threshold)
 				continue
 			}
 			// native token 余额不足，需要打手续费
 			if nativeBal.Cmp(bizConf.MinNativeTokenAmountForFee) < 0 {
+				logc.Debugf(ctx, "collectToken address: %v, native token balance: %v, minNativeTokenAmountForFee: %v, native token not enough, needs deposit fee",
+					b.Address, nativeBal, bizConf.MinNativeTokenAmountForFee)
 				err = l.addressLogic.UpdateFeeDepositStatus(ctx, b.Address, constants.FeeDepositStatusTodo)
 				if err != nil {
-					logc.Errorf(ctx, "UpdateFeeDepositStatus err: %v", err)
+					logc.Errorf(ctx, "collectToken address: %v, UpdateFeeDepositStatus err: %v", b.Address, err)
 				}
 				continue
 			}
@@ -156,6 +161,7 @@ func (l *InternalLogic) collectToken(ctx context.Context, bals []*model.BalanceT
 		if amount == nil {
 			continue
 		}
+		logc.Infof(ctx, "collectToken address: %v, collect token: %v, amount: %v", b.Address, b.TokenAddress, amount)
 		txDTOs = append(txDTOs, &types.TransactionDTO{
 			Txtype:       constants.TxTypeCollection,
 			FromAddress:  b.Address,
@@ -166,7 +172,7 @@ func (l *InternalLogic) collectToken(ctx context.Context, bals []*model.BalanceT
 	}
 	err := l.transactionLogic.BatchCreateNoSignTransaction(ctx, txDTOs)
 	if err != nil {
-		logc.Errorf(ctx, "CreateInternalTransaction err: %v", err)
+		logc.Errorf(ctx, "collectToken BatchCreateNoSignTransaction err: %v", err)
 	}
 }
 
@@ -191,7 +197,7 @@ func (l *InternalLogic) DepositFeeTask(ctx context.Context) {
 func (l *InternalLogic) depositFee(ctx context.Context, addressTabs []*model.AddressTab) {
 	bizConf := l.svcCtx.Config.Business
 	if bizConf.MinNativeTokenAmountForFee == nil {
-		logc.Errorf(ctx, "min native token amount for fee is empty")
+		logc.Errorf(ctx, "depositFee min native token amount for fee is empty")
 		return
 	}
 	feeWalletAddr := bizConf.FeeWalletAddresses[0]
@@ -207,7 +213,7 @@ func (l *InternalLogic) depositFee(ctx context.Context, addressTabs []*model.Add
 	}
 	err := l.transactionLogic.BatchCreateNoSignTransaction(ctx, txDTOs)
 	if err != nil {
-		logc.Errorf(ctx, "CreateInternalTransaction err: %v", err)
+		logc.Errorf(ctx, "depositFee BatchCreateNoSignTransaction err: %v", err)
 		return
 	}
 	var addressList []string
@@ -217,7 +223,7 @@ func (l *InternalLogic) depositFee(ctx context.Context, addressTabs []*model.Add
 	// todo retry
 	err = l.addressLogic.BatchUpdateFeeDepositStatus(ctx, addressList, constants.FeeDepositStatusPending)
 	if err != nil {
-		logc.Errorf(ctx, "BatchUpdateFeeDepositStatus err: %v", err)
+		logc.Errorf(ctx, "depositFee BatchUpdateFeeDepositStatus err: %v", err)
 	}
 }
 
@@ -250,6 +256,15 @@ func (l *InternalLogic) AllocateTask(ctx context.Context) {
 		},
 	}
 	logc.Infof(ctx, "allocateWallets: %v", allocateWallets)
+	addressTab, err := l.addressLogic.GetByAddress(ctx, collectWalletAddr)
+	if err != nil {
+		logc.Errorf(ctx, "GetByAddress err: %v", err)
+		return
+	}
+	if addressTab == nil {
+		logc.Errorf(ctx, "collectWallet address tab not found")
+		return
+	}
 	var txDTOs []*types.TransactionDTO
 	for _, wal := range allocateWallets {
 		PaginatedLoop(ctx, 100, func(ctx context.Context, offset, limit int) (interface{}, error) {
@@ -262,15 +277,7 @@ func (l *InternalLogic) AllocateTask(ctx context.Context) {
 				return nil, nil
 			}
 			for _, b := range bals {
-				fromAddress, err := l.chainRpcClient.FindAtaByWalletAndTokenAddress(ctx, collectWalletAddr, b.TokenAddress)
-				if err != nil {
-					logc.Errorf(ctx, "FindAtaByWalletAndTokenAddress err: %v", err)
-					return nil, err
-				}
-				if len(fromAddress) == 0 {
-					continue
-				}
-				bal, err := l.chainRpcClient.GetBalance(ctx, fromAddress, b.TokenAddress)
+				bal, err := l.chainRpcClient.GetBalance(ctx, collectWalletAddr, b.TokenAddress)
 				if err != nil {
 					logc.Errorf(ctx, "GetBalance err: %v", err)
 					return nil, err
@@ -278,7 +285,6 @@ func (l *InternalLogic) AllocateTask(ctx context.Context) {
 				if bal.Cmp(big.NewInt(1000000000000000000)) < 0 {
 					continue
 				}
-
 				balDecimal := decimal.NewFromBigInt(bal, 0)
 				amount := MultiplyBigIntWithFloat(balDecimal.BigInt(), float64(wal.rate))
 				txDTOs = append(txDTOs, &types.TransactionDTO{
@@ -287,12 +293,13 @@ func (l *InternalLogic) AllocateTask(ctx context.Context) {
 					ToAddress:    wal.to,
 					TokenAddress: b.TokenAddress,
 					Amount:       amount,
+					AddressID:    addressTab.ID,
 				})
 			}
 			return nil, nil
 		})
 	}
-	err := l.transactionLogic.BatchCreateNoSignTransaction(ctx, txDTOs)
+	err = l.transactionLogic.BatchCreateNoSignTransaction(ctx, txDTOs)
 	if err != nil {
 		logc.Errorf(ctx, "allocate task CreateInternalTransaction err: %v", err)
 		return
