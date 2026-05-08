@@ -107,9 +107,10 @@ func (l *BalanceLogic) DecreaseLockBalance(ctx context.Context, address, tokenAd
 	}
 	result := db.Exec(`
 		UPDATE balance_tab 
-		SET lock_balance = lock_balance - ? 
+		SET lock_balance = lock_balance - ?,
+		update_time = ? 
 		WHERE address = ? AND token_address = ? AND lock_balance >= ?
-	`, amount, address, tokenAddress, amount)
+	`, amount, time.Now(), address, tokenAddress, amount)
 
 	if result.Error != nil {
 		return result.Error
@@ -143,9 +144,9 @@ func (l *BalanceLogic) RollbackLockBalance(ctx context.Context, address, tokenAd
 
 	result := db.Exec(`
 		UPDATE balance_tab 
-		SET lock_balance = lock_balance - ?, balance = balance + ? 
+		SET lock_balance = lock_balance - ?, balance = balance + ? , update_time = ?
 		WHERE address = ? AND token_address = ? AND lock_balance >= ?
-	`, amount, amount, address, tokenAddress, amount)
+	`, amount, amount, time.Now(), address, tokenAddress, amount)
 
 	if result.Error != nil {
 		return result.Error

@@ -160,7 +160,6 @@ func (s *SuiClient) extractTxStatus(tbr *models.SuiTransactionBlockResponse) (ui
 
 func (s *SuiClient) setRetTxFields(transferInfo *TransferInfo, tbr *models.SuiTransactionBlockResponse) *types.Transaction {
 
-	status, failedMsg := s.extractTxStatus(tbr)
 	tokenAddress := ""
 	if transferInfo.CointType != SuiNativeTokenCoinType {
 		tokenAddress = transferInfo.CointType
@@ -172,8 +171,6 @@ func (s *SuiClient) setRetTxFields(transferInfo *TransferInfo, tbr *models.SuiTr
 		Amount:       transferInfo.Amount,
 		IsToken:      transferInfo.IsToken,
 		TokenAddress: tokenAddress,
-		Status:       status,
-		FailedMsg:    failedMsg,
 	}
 	return transaction
 }

@@ -25,8 +25,7 @@ type Transaction struct {
 	IsToken         bool
 	// GasFee       *big.Int // gas费
 	// GasPrice *big.Int // 每单位gas价格
-	Nonce     uint64 // 交易nonce
-	FailedMsg string // 失败信息
+	Nonce uint64 // 交易nonce
 }
 
 type Block struct {

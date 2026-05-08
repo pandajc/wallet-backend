@@ -392,6 +392,7 @@ func (d *ChainScannerLogic) updateTx(ctx context.Context, params *types.UpdateTx
 				logc.Errorf(ctx, "UpsertBalance err: %v, tx hash: %v", err, tx.Hash)
 				return err
 			}
+			logc.Infof(ctx, "deposit transaction, deposit UpsertBalance success, tx hash: %v", tx.Hash)
 		} else if txType == constants.TxTypeWithdraw {
 			// from-withdraw wallet, to-external wallet
 			txRaw, err := d.transactionLogic.GetRawTransactionByHash(ctx, tx.Hash)
@@ -413,8 +414,8 @@ func (d *ChainScannerLogic) updateTx(ctx context.Context, params *types.UpdateTx
 				return fmt.Errorf("address tab not found, address id: %v", txRaw.AddressID)
 			}
 			logc.Infof(ctx, "Withdraw transaction, withdraw user address %v, wallet address: %v, to address: %v, amount:%v, tx hash: %v, status: %v",
-				addressTab.Address, tx.From, tx.To, tx.Amount, tx.Hash, tx.Status)
-			if tx.Status == 1 {
+				addressTab.Address, tx.From, tx.To, tx.Amount, tx.Hash, confirmed.Status)
+			if confirmed.Status == 1 {
 				// 成功，把这笔交易锁定的余额去掉
 				err = d.balanceLogic.DecreaseLockBalance(ctx, addressTab.Address, txRaw.TokenAddress,
 					decimal.NewFromBigInt(tx.Amount, 0), txDB)
@@ -422,6 +423,8 @@ func (d *ChainScannerLogic) updateTx(ctx context.Context, params *types.UpdateTx
 					logc.Errorf(ctx, "DecreaseLockBalance err: %v, tx hash: %v", err, tx.Hash)
 					return err
 				}
+				logc.Infof(ctx, "withdraw DecreaseLockBalance success, tx hash: %v", tx.Hash)
+
 			} else {
 				// 失败，回滚锁定的余额
 				err = d.balanceLogic.RollbackLockBalance(ctx, addressTab.Address, txRaw.TokenAddress,
@@ -430,6 +433,7 @@ func (d *ChainScannerLogic) updateTx(ctx context.Context, params *types.UpdateTx
 					logc.Errorf(ctx, "RollbackLockBalance err: %v, tx hash: %v", err, tx.Hash)
 					return err
 				}
+				logc.Infof(ctx, "transaction status is 0, withdraw RollbackLockBalance, tx hash: %v", tx.Hash)
 			}
 
 		} else {
