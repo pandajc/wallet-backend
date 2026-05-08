@@ -437,7 +437,8 @@ func (d *ChainScannerLogic) updateTx(ctx context.Context, params *types.UpdateTx
 			}
 
 		} else if txType == constants.TxTypeDepositFee ||
-			txType == constants.TxTypeCollection || txType == constants.TxTypeAllocate {
+			txType == constants.TxTypeCollection || txType == constants.TxTypeAllocate ||
+			txType == constants.TxTypeHot2Cold {
 			// deposit fee 要更新address_tab 的状态
 			if txType == constants.TxTypeDepositFee {
 				err = d.addressLogic.UpdateFeeDepositStatus(ctx, tx.To, constants.FeeDepositStatusDone, txDB)

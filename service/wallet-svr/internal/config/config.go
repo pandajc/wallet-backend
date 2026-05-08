@@ -24,12 +24,11 @@ type ChainConfig struct {
 }
 
 type Business struct {
-	CollectWalletAddresses         []string `json:",default=[]"`
-	WithdrawWalletAddresses        []string `json:",default=[]"`
-	FeeWalletAddresses             []string `json:",default=[]"`
-	ColdWalletAddresses            []string `json:",default=[]"`
-	CollectNativeTokenRemainAmount *big.Int
-	MinNativeTokenAmountForFee     *big.Int
+	CollectWalletAddresses     []string `json:",default=[]"`
+	WithdrawWalletAddresses    []string `json:",default=[]"`
+	FeeWalletAddresses         []string `json:",default=[]"`
+	ColdWalletAddresses        []string `json:",default=[]"`
+	MinNativeTokenAmountForFee *big.Int
 	// 扫块 归集 分配 热转冷 同步内部钱包余额 定时任务时间间隔
 	ScanTaskIntervalSeconds            int64
 	CollectTaskIntervalSeconds         int64

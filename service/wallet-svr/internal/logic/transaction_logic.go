@@ -29,6 +29,7 @@ type ITransactionLogic interface {
 	GetRawTransactionByHash(ctx context.Context, hash string) (*model.TransactionRawTab, error)
 	SendRawTransaction(ctx context.Context, txID int64) error
 	ListRawTxsByPage(ctx context.Context, status []constants.TxStatus, offset int, limit int) ([]*model.TransactionRawTab, error)
+	ListRawTxs(ctx context.Context, status []constants.TxStatus, fromAddress, toAddress, tokenAddress string, since time.Time, limit int) ([]*model.TransactionRawTab, error)
 }
 
 type TransactionLogic struct {
@@ -328,6 +329,39 @@ func (l *TransactionLogic) ListRawTxsByPage(ctx context.Context, status []consta
 		return nil, err
 	}
 
+	return transactions, nil
+}
+
+func (l *TransactionLogic) ListRawTxs(ctx context.Context, status []constants.TxStatus, fromAddress, toAddress, tokenAddress string,
+	since time.Time, limit int) ([]*model.TransactionRawTab, error) {
+	trt := query.TransactionRawTab
+	do := trt.WithContext(ctx)
+
+	if len(status) > 0 {
+		statusStr := make([]string, 0, len(status))
+		for _, s := range status {
+			statusStr = append(statusStr, string(s))
+		}
+		do = do.Where(trt.Status.In(statusStr...))
+	}
+	if fromAddress != "" {
+		do = do.Where(trt.FromAddress.Eq(fromAddress))
+	}
+	if toAddress != "" {
+		do = do.Where(trt.ToAddress.Eq(toAddress))
+	}
+	if tokenAddress != "" {
+		do = do.Where(trt.TokenAddress.Eq(tokenAddress))
+	}
+	if !since.IsZero() {
+		do = do.Where(trt.CreateTime.Gte(since))
+	}
+
+	transactions, err := do.Limit(limit).Order(trt.ID.Desc()).Find()
+	if err != nil {
+		logc.Errorf(ctx, "ListRawTxs find err: %v", err)
+		return nil, err
+	}
 	return transactions, nil
 }
 

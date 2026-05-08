@@ -75,6 +75,23 @@ func (l *InternalLogic) SendTxTask(ctx context.Context) {
 			return nil, nil
 		}
 		for _, txp := range txps {
+
+			nativeBal, err := l.chainRpcClient.GetBalance(ctx, txp.FromAddress, "")
+			if err != nil {
+				logc.Errorf(ctx, "SendTxTask GetBalance err: %v, address: %v", err, txp.FromAddress)
+				continue
+			}
+			nativeMinBal := l.svcCtx.Config.Business.MinNativeTokenAmountForFee
+			if nativeBal.Cmp(nativeMinBal) < 0 {
+				// deposit fee
+				logc.Infof(ctx, "SendTxTask needs to deposit fee, txID: %v, from: %v, nativeBal: %v, MinNativeTokenAmountForFee: %v",
+					txp.ID, txp.FromAddress, nativeBal, nativeMinBal)
+				err := l.addressLogic.UpdateFeeDepositStatus(ctx, txp.FromAddress, constants.FeeDepositStatusTodo, nil)
+				if err != nil {
+					logc.Errorf(ctx, "SendTxTask UpdateFeeDepositStatus err: %v, address: %v", err, txp.FromAddress)
+				}
+				continue
+			}
 			err = l.transactionLogic.SendRawTransaction(ctx, txp.ID)
 			if err != nil {
 				logc.Errorf(ctx, "SendRawTransaction err: %v, txID: %v", err, txp.ID)
@@ -109,18 +126,13 @@ func (l *InternalLogic) collectToken(ctx context.Context, bals []*model.BalanceT
 
 	bizConf := l.svcCtx.Config.Business
 	toAddress := bizConf.CollectWalletAddresses[0]
-	collectNativeTokenRemainAmount := bizConf.CollectNativeTokenRemainAmount
 	if bizConf.MinNativeTokenAmountForFee == nil {
 		logc.Errorf(ctx, "collectToken min native token amount for fee is empty")
 		return
 	}
 	var txDTOs []*types.TransactionDTO
+
 	for _, b := range bals {
-		threshold, err := l.tokenLogic.GetTokenCollectThreshold(ctx, b.TokenAddress)
-		if err != nil {
-			logc.Errorf(ctx, "collectToken GetTokenCollectThreshold err: %v, tokenAddress: %v", err, b.TokenAddress)
-			continue
-		}
 		nativeBal, err := l.chainRpcClient.GetBalance(ctx, b.Address, "")
 		if err != nil {
 			logc.Errorf(ctx, "collectToken GetBalance err: %v, address: %v", err, b.Address)
@@ -128,15 +140,19 @@ func (l *InternalLogic) collectToken(ctx context.Context, bals []*model.BalanceT
 		}
 		var amount *big.Int
 		if utils.IsNativeToken(b.TokenAddress) {
-			// 减掉
-			if decimal.NewFromBigInt(big.NewInt(0).Sub(nativeBal, collectNativeTokenRemainAmount), 0).Compare(threshold) < 0 {
-				logc.Debugf(ctx, "collectToken address: %v, native token balance: %v, collectNativeTokenRemainAmount: %v, threshold: %v, not enough",
-					b.Address, nativeBal, collectNativeTokenRemainAmount, threshold)
+			nativeTokenThreshold := big.NewInt(0).Mul(bizConf.MinNativeTokenAmountForFee, big.NewInt(100))
+			if nativeBal.Cmp(nativeTokenThreshold) <= 0 {
+				logc.Debugf(ctx, "collectToken address: %v, native token balance: %v, nativeTokenThreshold: %v, not enough",
+					b.Address, nativeBal, nativeTokenThreshold)
 				continue
 			}
-			amount = big.NewInt(0).Sub(nativeBal, collectNativeTokenRemainAmount)
-
+			amount = big.NewInt(0).Sub(nativeBal, nativeTokenThreshold)
 		} else {
+			threshold, err := l.tokenLogic.GetTokenCollectThreshold(ctx, b.TokenAddress)
+			if err != nil {
+				logc.Errorf(ctx, "collectToken GetTokenCollectThreshold err: %v, tokenAddress: %v", err, b.TokenAddress)
+				continue
+			}
 			tokenBal, err := l.chainRpcClient.GetBalance(ctx, b.Address, b.TokenAddress)
 			if err != nil {
 				logc.Errorf(ctx, "collectToken GetBalance err: %v, address: %v, tokenAddress: %v", err, b.Address, b.TokenAddress)
@@ -231,9 +247,10 @@ func (l *InternalLogic) depositFee(ctx context.Context, addressTabs []*model.Add
 }
 
 type allocateWallet struct {
-	txType constants.TransactionType
-	to     string
-	rate   float32
+	txType      constants.TransactionType
+	addressType constants.AddressType
+	to          string
+	rate        float32
 }
 
 func (l *InternalLogic) AllocateTask(ctx context.Context) {
@@ -245,17 +262,20 @@ func (l *InternalLogic) AllocateTask(ctx context.Context) {
 
 	allocateWallets := []allocateWallet{
 		{
-			txType: constants.TxTypeAllocate,
-			to:     feeWalletAddr,
-			rate:   0.1,
+			txType:      constants.TxTypeAllocate,
+			addressType: constants.AddressTypeFee,
+			to:          feeWalletAddr,
+			rate:        0.1,
 		}, {
-			txType: constants.TxTypeAllocate,
-			to:     withdrawWalletAddr,
-			rate:   0.4,
+			txType:      constants.TxTypeAllocate,
+			addressType: constants.AddressTypeWithdraw,
+			to:          withdrawWalletAddr,
+			rate:        0.4,
 		}, {
-			txType: constants.TxTypeHot2Cold,
-			to:     coldWalletAddr,
-			rate:   0.4,
+			txType:      constants.TxTypeHot2Cold,
+			addressType: constants.AddressTypeCold,
+			to:          coldWalletAddr,
+			rate:        0.4,
 		},
 	}
 	logc.Infof(ctx, "allocateWallets: %v", allocateWallets)
@@ -284,17 +304,49 @@ func (l *InternalLogic) AllocateTask(ctx context.Context) {
 					// 手续费钱包不用分配spl token
 					continue
 				}
+				since := time.Now().AddDate(0, 0, -1)
+				pendingTxs, err := l.transactionLogic.ListRawTxs(ctx,
+					[]constants.TxStatus{constants.TxStatusCreateUnsigned, constants.TxStatusBroadcasted},
+					collectWalletAddr, wal.to, b.TokenAddress, since, 1)
+				if err != nil {
+					logc.Errorf(ctx, "AllocateTask ListRawTxs err: %v", err)
+					return nil, err
+				}
+				if len(pendingTxs) > 0 {
+					logc.Debugf(ctx, "AllocateTask skip, pending tx exists for from: %v, to: %v, token: %v, txID: %v",
+						collectWalletAddr, wal.to, b.TokenAddress, pendingTxs[0].ID)
+					continue
+				}
 				bal, err := l.chainRpcClient.GetBalance(ctx, collectWalletAddr, b.TokenAddress)
 				if err != nil {
 					logc.Errorf(ctx, "GetBalance err: %v", err)
 					return nil, err
 				}
-				if bal.Cmp(big.NewInt(1000000000000000000)) < 0 {
-					continue
+				if len(b.TokenAddress) > 0 {
+					token, err := l.tokenLogic.GetTokenByAddress(ctx, b.TokenAddress)
+					if err != nil {
+						logc.Errorf(ctx, "AllocateTask GetTokenByAddress err: %v", err)
+						return nil, err
+					}
+					if token == nil {
+						continue
+					}
+					logc.Debugf(ctx, "AllocateTask address: %v, tokenAddress: %v, bal: %v, token.CollectThreshold: %v", b.Address, b.TokenAddress, bal, token.CollectThreshold)
+					//bal大于token.threshold 的10倍才分配
+					if bal.Cmp(big.NewInt(0).Mul(token.CollectThreshold.BigInt(), big.NewInt(10))) <= 0 {
+						continue
+					}
+				} else {
+					// 100倍才分配
+					logc.Debugf(ctx, "AllocateTask address: %v, bal: %v, MinNativeTokenAmountForFee: %v", b.Address, bal, bizConf.MinNativeTokenAmountForFee)
+					if bal.Cmp(big.NewInt(0).Mul(bizConf.MinNativeTokenAmountForFee, big.NewInt(100))) <= 0 {
+						continue
+					}
 				}
 				balDecimal := decimal.NewFromBigInt(bal, 0)
 				amount := MultiplyBigIntWithFloat(balDecimal.BigInt(), float64(wal.rate))
-				logc.Infof(ctx, "allocate task prepare transaction, address: %v, token %v, amount: %v", b.Address, b.TokenAddress, amount)
+				logc.Infof(ctx, "allocate task prepare transaction, allocate to address: %v, address type: %v, token %v, amount: %v",
+					wal.to, wal.addressType, b.TokenAddress, amount)
 				txDTOs = append(txDTOs, &types.TransactionDTO{
 					Txtype:       wal.txType,
 					FromAddress:  collectWalletAddr,
