@@ -1,10 +1,12 @@
 Name = "wallet.rpc"
 ListenOn = "0.0.0.0:8080"
-
-
-# [Etcd]
 # Hosts = [ "127.0.0.1:2379" ]
 # Key = "wallet.rpc"
+
+[Rest]
+Name = "wallet.dashboard"
+Port = 8090
+Host = "0.0.0.0"
 
 [SigSvrRpcClientConf]
 Endpoints = ["0.0.0.0:8081"]

@@ -112,7 +112,7 @@ func (l *InternalLogic) CollectTask(ctx context.Context) {
 		bals, err := l.balanceLogic.ListBalanceByAddressType(ctx, offset, limit, addressTypes, feeDepositStatuses)
 		if err != nil {
 			logc.Errorf(ctx, "ListBalanceByAddressType err: %v", err)
-			continue
+			break
 		}
 		if len(bals) == 0 {
 			break
@@ -201,7 +201,7 @@ func (l *InternalLogic) DepositFeeTask(ctx context.Context) {
 		addressTabs, err := l.addressLogic.ListByFeeDepositStatuses(ctx, feeDepositStatuses, offset, limit)
 		if err != nil {
 			logc.Errorf(ctx, "ListByFeeDepositStatuses err: %v", err)
-			continue
+			break
 		}
 		if len(addressTabs) == 0 {
 			break
@@ -395,7 +395,7 @@ func PaginatedLoop(ctx context.Context, limit int,
 		result, err := paginatedProcessFunc(ctx, offset, limit)
 		if err != nil {
 			logc.Errorf(ctx, "paginatedProcessFunc err: %v", err)
-			continue
+			break
 		}
 		if slice, ok := result.([]interface{}); ok {
 			if len(slice) == 0 {

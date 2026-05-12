@@ -7,27 +7,30 @@ import (
 	"github.com/mazrean/kessoku"
 	"wallet-backend/service/wallet-svr/internal/chainrpc"
 	"wallet-backend/service/wallet-svr/internal/config"
+	"wallet-backend/service/wallet-svr/internal/event"
 	"wallet-backend/service/wallet-svr/internal/logic"
 	"wallet-backend/service/wallet-svr/internal/server"
 	"wallet-backend/service/wallet-svr/internal/svc"
 )
 
 func InitializeApp(config0 *config.Config, ctx context.Context) *App {
+	sseHandler := kessoku.Provide(event.NewSseHandler).Fn()()
+	eventBus := kessoku.Provide(event.NewEventBus).Fn()()
 	iblockLogic := kessoku.Provide(logic.NewBlockLogic).Fn()()
 	serviceContext := kessoku.Provide(svc.NewServiceContext).Fn()(config0)
-	ichainRpcClient := kessoku.Provide(chainrpc.NewChainRpcClient).Fn()(ctx, serviceContext)
 	ibalanceLogic := kessoku.Provide(logic.NewBalanceLogic).Fn()(serviceContext)
+	ichainRpcClient := kessoku.Provide(chainrpc.NewChainRpcClient).Fn()(ctx, serviceContext)
 	iatalogic := kessoku.Provide(logic.NewATALogic).Fn()(serviceContext)
 	ibloomFilterMgr := kessoku.Provide(logic.NewBloomFilterInMemMgr).Fn()(serviceContext)
 	isigRPCClient := kessoku.Provide(chainrpc.NewSigRPCClient).Fn()(serviceContext)
 	itokenLogic := kessoku.Provide(logic.NewTokenLogic).Fn()(serviceContext, ichainRpcClient, iatalogic)
 	ilogicAdaptor := kessoku.Provide(logic.NewLogicAdaptor).Fn()(serviceContext, iatalogic)
 	iaddressLogic := kessoku.Provide(logic.NewAddressLogic).Fn()(serviceContext, ichainRpcClient, isigRPCClient)
-	iwalletServiceLogic := kessoku.Provide(logic.NewWalletServiceLogic).Fn()(serviceContext, ichainRpcClient, isigRPCClient, iaddressLogic, ibalanceLogic, iatalogic, itokenLogic, ibloomFilterMgr)
 	itransactionLogic := kessoku.Provide(logic.NewTransactionLogic).Fn()(serviceContext, ichainRpcClient, isigRPCClient, ibalanceLogic, iaddressLogic, itokenLogic)
-	walletServiceServer := kessoku.Provide(server.NewWalletServiceServer).Fn()(serviceContext, iwalletServiceLogic, itransactionLogic)
+	iwalletServiceLogic := kessoku.Provide(logic.NewWalletServiceLogic).Fn()(serviceContext, ichainRpcClient, isigRPCClient, iaddressLogic, ibalanceLogic, iatalogic, itokenLogic, ibloomFilterMgr)
 	iinternalLogic := kessoku.Provide(logic.NewInternalLogic).Fn()(serviceContext, ichainRpcClient, ibalanceLogic, itransactionLogic, itokenLogic, iaddressLogic)
+	walletServiceServer := kessoku.Provide(server.NewWalletServiceServer).Fn()(serviceContext, iwalletServiceLogic, itransactionLogic)
 	ichainScannerLogic := kessoku.Provide(logic.NewChainScannerLogic).Fn()(serviceContext, ichainRpcClient, iaddressLogic, iblockLogic, itransactionLogic, ibalanceLogic, itokenLogic, iinternalLogic, iatalogic, ilogicAdaptor, ibloomFilterMgr)
-	app := kessoku.Provide(newApp).Fn()(walletServiceServer, ichainScannerLogic)
+	app := kessoku.Provide(newApp).Fn()(walletServiceServer, ichainScannerLogic, sseHandler, eventBus, iblockLogic, ibalanceLogic, itransactionLogic, serviceContext)
 	return app
 }

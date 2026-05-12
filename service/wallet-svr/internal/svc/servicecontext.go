@@ -7,6 +7,7 @@ import (
 
 	"wallet-backend/service/wallet-svr/dao/query"
 	"wallet-backend/service/wallet-svr/internal/config"
+	"wallet-backend/service/wallet-svr/internal/event"
 
 	"github.com/patrickmn/go-cache"
 	"gorm.io/driver/postgres"
@@ -18,6 +19,7 @@ type ServiceContext struct {
 	Config     *config.Config
 	DB         *gorm.DB
 	LocalCache *cache.Cache
+	EventBus   *event.EventBus
 }
 
 var serviceContext *ServiceContext

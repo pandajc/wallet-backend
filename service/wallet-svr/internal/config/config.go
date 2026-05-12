@@ -3,11 +3,13 @@ package config
 import (
 	"math/big"
 
+	"github.com/zeromicro/go-zero/rest"
 	"github.com/zeromicro/go-zero/zrpc"
 )
 
 type Config struct {
 	zrpc.RpcServerConf
+	Rest    rest.RestConf
 	Chain    ChainConfig
 	Database DatabaseConfig
 	Business Business

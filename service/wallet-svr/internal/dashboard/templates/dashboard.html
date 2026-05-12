@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Wallet Dashboard</title>
+  <link rel="stylesheet" href="/static/css/dashboard.css">
+  <script src="https://unpkg.com/htmx.org@1.9.10"></script>
+</head>
+<body>
+
+<nav class="navbar">
+  <h1>Wallet Monitor</h1>
+  <a href="/">Dashboard</a>
+  <a href="/swagger">Swagger UI</a>
+</nav>
+
+<div class="dashboard">
+
+  <!-- Service Health -->
+  <div class="panel">
+    <div class="panel-header">Service Health</div>
+    <div class="panel-body">
+      <div class="status-grid" hx-get="/api/status" hx-trigger="load, every 10s">
+        {{range .Services}}
+        <div class="status-card">
+          <div class="name">
+            <span class="status-indicator {{if .Online}}online{{else}}offline{{end}}"></span>
+            {{.Name}}
+          </div>
+          <div class="addr">{{.Addr}}</div>
+        </div>
+        {{end}}
+      </div>
+    </div>
+  </div>
+
+  <!-- Block Scanning -->
+  <div class="panel">
+    <div class="panel-header">Block Scanning</div>
+    <div class="panel-body" hx-get="/api/scan-status" hx-trigger="load, every 5s">
+      <div class="scan-info">
+        <div>
+          <div class="label">Chain</div>
+          <div class="value">{{.ScanStatus.Chain}}</div>
+        </div>
+        <div>
+          <div class="label">Scanned Block</div>
+          <div class="value">{{.ScanStatus.ScannedBlock}}</div>
+        </div>
+        <div>
+          <div class="label">Latest Block</div>
+          <div class="value">{{.ScanStatus.LatestBlock}}</div>
+        </div>
+      </div>
+      <div class="progress-bar">
+        <div class="fill" style='width: {{.ScanStatus.Progress}}%'></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Wallet Info -->
+  <div class="panel">
+    <div class="panel-header">Wallets</div>
+    <div class="panel-body" hx-get="/api/wallets" hx-trigger="load, every 15s">
+      <table>
+        <thead>
+          <tr><th>Type</th><th>Address</th><th>Token</th><th>Balance</th><th>Locked</th></tr>
+        </thead>
+        <tbody>
+          {{range .Wallets}}
+          <tr>
+            <td><span class="badge {{if .IsSystem}}badge-system{{else}}badge-eoa{{end}}">{{.AddrType}}</span></td>
+            <td title="{{.Address}}">{{.Address}}</td>
+            <td>{{.Token}}</td>
+            <td>{{.Balance}}</td>
+            <td>{{.Locked}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Recent Transactions -->
+  <div class="panel">
+    <div class="panel-header">Recent Transactions</div>
+    <div class="panel-body" hx-get="/api/transactions" hx-trigger="load, every 10s">
+      <table>
+        <thead>
+          <tr><th>ID</th><th>Type</th><th>From</th><th>To</th><th>Amount</th><th>Token</th><th>Fee</th><th>Status</th><th>Time</th></tr>
+        </thead>
+        <tbody>
+          {{range .Transactions}}
+          <tr>
+            <td>{{.ID}}</td>
+            <td>{{.TxType}}</td>
+            <td title="{{.From}}">{{.From}}</td>
+            <td title="{{.To}}">{{.To}}</td>
+            <td>{{.Amount}}</td>
+            <td>{{.Token}}</td>
+            <td>{{.Fee}}</td>
+            <td class="status-{{.Status}}">{{.Status}}</td>
+            <td>{{.Time}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Real-time Events -->
+  <div class="panel events-panel">
+    <div class="panel-header">Events <span style="font-weight:normal; font-size:11px; color:#484f58">(last 100)</span></div>
+    <div class="panel-body event-log" id="event-log"></div>
+  </div>
+
+</div>
+
+<script src="/static/js/dashboard.js"></script>
+</body>
+</html>
