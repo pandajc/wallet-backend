@@ -150,6 +150,7 @@ body {
 }
 
 .progress-bar .fill {
+  width: 0;
   height: 100%;
   background: #3fb950;
   border-radius: 4px;
@@ -188,7 +189,8 @@ td {
 
 tr:hover { background: #1c2128; }
 
-.badge {
+/* Wallet type & Transaction type badges */
+.badge, .badge-tx {
   display: inline-block;
   padding: 3px 8px;
   border-radius: 4px;
@@ -196,14 +198,52 @@ tr:hover { background: #1c2128; }
   font-weight: 600;
 }
 
-.badge-system {
+/* eoa(wallet) = deposit(tx) */
+.badge-eoa, .badge-deposit {
+  background: #3fb95033;
+  color: #3fb950;
+}
+
+/* collect(wallet) = collection(tx) */
+.badge-collect, .badge-collection {
   background: #1f6feb33;
   color: #58a6ff;
 }
 
-.badge-eoa {
-  background: #3fb95033;
-  color: #3fb950;
+/* withdraw(wallet) = withdraw(tx) */
+.badge-withdraw {
+  background: #ffa65733;
+  color: #ffa657;
+}
+
+/* fee(wallet) = depositfee(tx) */
+.badge-fee, .badge-depositfee {
+  background: #c97b4a33;
+  color: #c97b4a;
+}
+
+/* cold(wallet) = hot2cold(tx) */
+.badge-cold, .badge-hot2cold {
+  background: #bc8cff33;
+  color: #bc8cff;
+}
+
+/* allocate(tx) - independent */
+.badge-allocate {
+  background: #39d2c033;
+  color: #39d2c0;
+}
+
+/* cold2hot(tx) - reverse of hot2cold */
+.badge-cold2hot {
+  background: #f778ba33;
+  color: #f778ba;
+}
+
+/* abnormal(tx) */
+.badge-abnormal {
+  background: #f8514933;
+  color: #f85149;
 }
 
 /* Tx status colors */

@@ -19,15 +19,15 @@ type DashboardServer struct {
 	svcCtx           *svc.ServiceContext
 	handler          *DashboardHandler
 	server           *rest.Server
-	sseHandler       *event.SseHandler
+	sseHandler       *SseHandler
 	eventBus         *event.EventBus
 	DashboardHandler *DashboardHandler
+	subscribeCh      chan *event.DashboardEvent
 	available        bool
 }
 
-func NewDashboardServer(svcCtx *svc.ServiceContext, sseHandler *event.SseHandler, eventBus *event.EventBus,
+func NewDashboardServer(svcCtx *svc.ServiceContext, sseHandler *SseHandler,
 	handler *DashboardHandler) *DashboardServer {
-	// handler := NewDashboardHandler(c, sseHandler, tmpl, blockLogic, balanceLogic, transactionLogic, chainRpc, sigRpc)
 
 	subFS, _ := fs.Sub(embedFS, "static")
 	server := rest.MustNewServer(svcCtx.Config.Rest,
@@ -39,7 +39,7 @@ func NewDashboardServer(svcCtx *svc.ServiceContext, sseHandler *event.SseHandler
 		server:           server,
 		handler:          handler,
 		sseHandler:       sseHandler,
-		eventBus:         eventBus,
+		eventBus:         svcCtx.EventBus,
 		DashboardHandler: handler,
 	}
 	if svcCtx.Config.Rest.Port > 0 {
@@ -66,18 +66,22 @@ func (ds *DashboardServer) registerRoutes() {
 
 func (ds *DashboardServer) Start() {
 	go ds.server.Start()
+	ds.startSseBridge()
 	fmt.Printf("Starting dashboard at 0.0.0.0:%d...\n", ds.svcCtx.Config.Rest.Port)
 }
 
 func (ds *DashboardServer) Stop() {
+	if ds.subscribeCh != nil {
+		ds.eventBus.Unsubscribe(ds.subscribeCh)
+	}
 	ds.sseHandler.Stop()
 	ds.server.Stop()
 }
 
-func (ds *DashboardServer) StartSseBridge() {
-	ch := ds.eventBus.Subscribe()
+func (ds *DashboardServer) startSseBridge() {
+	ds.subscribeCh = ds.eventBus.Subscribe()
 	go func() {
-		for evt := range ch {
+		for evt := range ds.subscribeCh {
 			ds.sseHandler.Publish(evt)
 		}
 	}()

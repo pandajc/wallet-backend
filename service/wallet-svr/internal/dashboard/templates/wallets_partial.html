@@ -6,7 +6,7 @@
   <tbody>
     {{range .Wallets}}
     <tr>
-      <td><span class="badge {{if .IsSystem}}badge-system{{else}}badge-eoa{{end}}">{{.AddrType}}</span></td>
+      <td><span class="badge badge-{{.AddrType}}">{{.AddrType}}</span></td>
       <td title="{{.Address}}">{{.Address}}</td>
       <td>{{.Token}}</td>
       <td>{{.Balance}}</td>

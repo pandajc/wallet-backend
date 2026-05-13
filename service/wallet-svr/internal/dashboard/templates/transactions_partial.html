@@ -7,7 +7,7 @@
     {{range .Transactions}}
     <tr>
       <td>{{.ID}}</td>
-      <td>{{.TxType}}</td>
+      <td><span class="badge-tx badge-{{.TxType}}">{{.TxType}}</span></td>
       <td title="{{.From}}">{{.From}}</td>
       <td title="{{.To}}">{{.To}}</td>
       <td>{{.Amount}}</td>

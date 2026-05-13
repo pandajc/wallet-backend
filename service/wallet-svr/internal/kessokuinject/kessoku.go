@@ -5,7 +5,6 @@ package kessokuinject
 import (
 	"wallet-backend/service/wallet-svr/internal/chainrpc"
 	"wallet-backend/service/wallet-svr/internal/dashboard"
-	"wallet-backend/service/wallet-svr/internal/event"
 	"wallet-backend/service/wallet-svr/internal/logic"
 	"wallet-backend/service/wallet-svr/internal/server"
 	"wallet-backend/service/wallet-svr/internal/svc"
@@ -29,8 +28,7 @@ var AllSet = kessoku.Set(
 	kessoku.Provide(logic.NewATALogic),
 	kessoku.Provide(logic.NewLogicAdaptor),
 	kessoku.Provide(logic.NewWalletServiceLogic),
-	kessoku.Provide(event.NewSseHandler),
-	kessoku.Provide(event.NewEventBus),
+	kessoku.Provide(dashboard.NewSseHandler),
 	kessoku.Provide(dashboard.NewDashboardHandler),
 	kessoku.Provide(dashboard.NewDashboardServer),
 )

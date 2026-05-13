@@ -38,23 +38,23 @@
   <!-- Block Scanning -->
   <div class="panel">
     <div class="panel-header">Block Scanning</div>
-    <div class="panel-body" hx-get="/api/scan-status" hx-trigger="load, every 5s">
+    <div class="panel-body">
       <div class="scan-info">
         <div>
           <div class="label">Chain</div>
-          <div class="value">{{.ScanStatus.Chain}}</div>
+          <div class="value" id="scan-chain">{{.ScanStatus.Chain}}</div>
         </div>
         <div>
           <div class="label">Scanned Block</div>
-          <div class="value">{{.ScanStatus.ScannedBlock}}</div>
+          <div class="value" id="scan-scanned">{{.ScanStatus.ScannedBlock}}</div>
         </div>
         <div>
           <div class="label">Latest Block</div>
-          <div class="value">{{.ScanStatus.LatestBlock}}</div>
+          <div class="value" id="scan-latest">{{.ScanStatus.LatestBlock}}</div>
         </div>
       </div>
       <div class="progress-bar">
-        <div class="fill" style='width: {{.ScanStatus.Progress}}%'></div>
+        <div class="fill" id="scan-progress" style='width: {{printf "%.1f" .ScanStatus.Progress}}%'></div>
       </div>
     </div>
   </div>
@@ -70,7 +70,7 @@
         <tbody>
           {{range .Wallets}}
           <tr>
-            <td><span class="badge {{if .IsSystem}}badge-system{{else}}badge-eoa{{end}}">{{.AddrType}}</span></td>
+            <td><span class="badge badge-{{.AddrType}}">{{.AddrType}}</span></td>
             <td title="{{.Address}}">{{.Address}}</td>
             <td>{{.Token}}</td>
             <td>{{.Balance}}</td>
@@ -94,7 +94,7 @@
           {{range .Transactions}}
           <tr>
             <td>{{.ID}}</td>
-            <td>{{.TxType}}</td>
+            <td><span class="badge-tx badge-{{.TxType}}">{{.TxType}}</span></td>
             <td title="{{.From}}">{{.From}}</td>
             <td title="{{.To}}">{{.To}}</td>
             <td>{{.Amount}}</td>

@@ -8,7 +8,6 @@ import (
 	"wallet-backend/service/wallet-svr/internal/chainrpc"
 	"wallet-backend/service/wallet-svr/internal/config"
 	"wallet-backend/service/wallet-svr/internal/dashboard"
-	"wallet-backend/service/wallet-svr/internal/event"
 	"wallet-backend/service/wallet-svr/internal/logic"
 	"wallet-backend/service/wallet-svr/internal/server"
 	"wallet-backend/service/wallet-svr/internal/svc"
@@ -16,8 +15,7 @@ import (
 
 func InitializeApp(config0 *config.Config, ctx context.Context) *App {
 	iblockLogic := kessoku.Provide(logic.NewBlockLogic).Fn()()
-	sseHandler := kessoku.Provide(event.NewSseHandler).Fn()()
-	eventBus := kessoku.Provide(event.NewEventBus).Fn()()
+	sseHandler := kessoku.Provide(dashboard.NewSseHandler).Fn()()
 	serviceContext := kessoku.Provide(svc.NewServiceContext).Fn()(config0)
 	ichainRpcClient := kessoku.Provide(chainrpc.NewChainRpcClient).Fn()(ctx, serviceContext)
 	ibalanceLogic := kessoku.Provide(logic.NewBalanceLogic).Fn()(serviceContext)
@@ -33,7 +31,7 @@ func InitializeApp(config0 *config.Config, ctx context.Context) *App {
 	iinternalLogic := kessoku.Provide(logic.NewInternalLogic).Fn()(serviceContext, ichainRpcClient, ibalanceLogic, itransactionLogic, itokenLogic, iaddressLogic)
 	dashboardHandler := kessoku.Provide(dashboard.NewDashboardHandler).Fn()(serviceContext, sseHandler, iblockLogic, ibalanceLogic, itransactionLogic, ichainRpcClient, isigRPCClient)
 	ichainScannerLogic := kessoku.Provide(logic.NewChainScannerLogic).Fn()(serviceContext, ichainRpcClient, iaddressLogic, iblockLogic, itransactionLogic, ibalanceLogic, itokenLogic, iinternalLogic, iatalogic, ilogicAdaptor, ibloomFilterMgr)
-	dashboardServer := kessoku.Provide(dashboard.NewDashboardServer).Fn()(serviceContext, sseHandler, eventBus, dashboardHandler)
+	dashboardServer := kessoku.Provide(dashboard.NewDashboardServer).Fn()(serviceContext, sseHandler, dashboardHandler)
 	app := kessoku.Provide(newApp).Fn()(walletServiceServer, ichainScannerLogic, dashboardServer)
 	return app
 }

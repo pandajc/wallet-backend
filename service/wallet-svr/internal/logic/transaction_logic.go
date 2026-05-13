@@ -31,8 +31,8 @@ type ITransactionLogic interface {
 	SendRawTransaction(ctx context.Context, txID int64) error
 	ListRawTxsByPage(ctx context.Context, status []constants.TxStatus, offset int, limit int) ([]*model.TransactionRawTab, error)
 	ListRawTxs(ctx context.Context, status []constants.TxStatus, fromAddress, toAddress, tokenAddress string, since time.Time, limit int) ([]*model.TransactionRawTab, error)
-	ListRecentRawTxs(ctx context.Context, limit int) ([]*model.TransactionRawTab, error)
-	ListRecentTxRecords(ctx context.Context, limit int) ([]*model.TransactionTab, error)
+	ListRecentRawTxs(ctx context.Context, txTypes []string, limit int) ([]*model.TransactionRawTab, error)
+	ListRecentTxRecords(ctx context.Context, txTypes []string, limit int) ([]*model.TransactionTab, error)
 }
 
 type TransactionLogic struct {
@@ -516,13 +516,21 @@ func (l *TransactionLogic) CreateTxRecord(ctx context.Context, params *types.Upd
 	return nil
 }
 
-func (l *TransactionLogic) ListRecentRawTxs(ctx context.Context, limit int) ([]*model.TransactionRawTab, error) {
+func (l *TransactionLogic) ListRecentRawTxs(ctx context.Context, txTypes []string, limit int) ([]*model.TransactionRawTab, error) {
 	trt := query.TransactionRawTab
-	return trt.WithContext(ctx).Order(trt.CreateTime.Desc()).Limit(limit).Find()
+	q := trt.WithContext(ctx)
+	if len(txTypes) > 0 {
+		q = q.Where(trt.TxType.In(txTypes...))
+	}
+	return q.Order(trt.CreateTime.Desc()).Limit(limit).Find()
 }
 
-func (l *TransactionLogic) ListRecentTxRecords(ctx context.Context, limit int) ([]*model.TransactionTab, error) {
+func (l *TransactionLogic) ListRecentTxRecords(ctx context.Context, txTypes []string, limit int) ([]*model.TransactionTab, error) {
 	tt := query.TransactionTab
-	return tt.WithContext(ctx).Order(tt.CreateTime.Desc()).Limit(limit).Find()
+	q := tt.WithContext(ctx)
+	if len(txTypes) > 0 {
+		q = q.Where(tt.TxType.In(txTypes...))
+	}
+	return q.Order(tt.CreateTime.Desc()).Limit(limit).Find()
 }
 

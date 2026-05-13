@@ -169,7 +169,14 @@ func (d *ChainScannerLogic) ScanTask(ctx context.Context) {
 	if lastBlockFromDB != nil {
 		fromBlockNum = int64(lastBlockFromDB.BlockNumber + 1)
 	}
+	// 测试用，故意滞后一点
+	if toBlockNum-fromBlockNum > 10 {
+		toBlockNum = fromBlockNum + 10
+		logc.Infof(ctx, "latestConfirmedBlockNum %v is greater than fromBlockNum (%v) + 10, set to %v",
+			latestConfirmedBlockNum, fromBlockNum, toBlockNum)
+	}
 	logc.Infof(ctx, "fromBlockNum %v, toBlockNum %v", fromBlockNum, toBlockNum)
+
 	for i := fromBlockNum; i <= toBlockNum; i++ {
 		transactions, blockDTO, err := d.chainClient.GetTransactionsByBlockNum(ctx, big.NewInt(i))
 		if err != nil {
@@ -206,8 +213,9 @@ func (d *ChainScannerLogic) ScanTask(ctx context.Context) {
 			logc.Errorf(ctx, "InsertBlock err: %v, block number: %v", err, blockDTO.BlockNumber)
 			break
 		}
-
 	}
+
+	publishScanProgress(ctx, d.svcCtx, toBlockNum, int64(latestBlockNum))
 }
 
 func (d *ChainScannerLogic) preBloomFilterTestFromAndToAddress(ctx context.Context, from, to string) (fromExists, toExists bool, err error) {
@@ -469,12 +477,12 @@ func (d *ChainScannerLogic) updateTx(ctx context.Context, params *types.UpdateTx
 		return err
 	}
 
-		status := string(constants.TxStatusSuccess)
-		if confirmed.Status != 1 {
-			status = string(constants.TxStatusFailed)
-		}
-		publishEvent(ctx, d.svcCtx, string(txType), event.ActionDetected, tx.From, tx.To,
-			tx.Amount.String(), tx.TokenAddress, status, tx.Hash)
+	status := string(constants.TxStatusSuccess)
+	if confirmed.Status != 1 {
+		status = string(constants.TxStatusFailed)
+	}
+	publishEvent(ctx, d.svcCtx, string(txType), event.ActionDetected, tx.From, tx.To,
+		tx.Amount.String(), tx.TokenAddress, status, tx.Hash)
 	return nil
 }
 func (d *ChainScannerLogic) checkAndInitBalance(ctx context.Context, tx *types.Transaction, txDB *gorm.DB) error {

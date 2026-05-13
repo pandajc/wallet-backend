@@ -46,6 +46,12 @@
   }
 
   function appendEvent(evt) {
+    // scan progress event - update scan panel instead of event log
+    if (evt.tx_type === 'scan_progress') {
+      updateScanProgress(evt);
+      return;
+    }
+
     hideEmpty();
 
     var line = document.createElement('div');
@@ -70,6 +76,15 @@
     while (eventLog.children.length > maxEvents) {
       eventLog.removeChild(eventLog.lastChild);
     }
+  }
+
+  function updateScanProgress(evt) {
+    var scannedEl = document.getElementById('scan-scanned');
+    var latestEl = document.getElementById('scan-latest');
+    var progressEl = document.getElementById('scan-progress');
+    if (scannedEl) scannedEl.textContent = evt.scanned_block;
+    if (latestEl) latestEl.textContent = evt.latest_block;
+    if (progressEl) progressEl.style.width = evt.progress.toFixed(1) + '%';
   }
 
   function connectSSE() {

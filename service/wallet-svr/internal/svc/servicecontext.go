@@ -32,6 +32,7 @@ func NewServiceContext(c *config.Config) *ServiceContext {
 		}
 		serviceContext.DB = initDB(c)
 		serviceContext.LocalCache = cache.New(5*time.Minute, 10*time.Minute)
+		serviceContext.EventBus = event.NewEventBus()
 	})
 	return serviceContext
 }

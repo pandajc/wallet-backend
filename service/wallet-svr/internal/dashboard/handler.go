@@ -10,16 +10,49 @@ import (
 
 	"wallet-backend/internal/constants"
 	"wallet-backend/service/wallet-svr/internal/chainrpc"
-	"wallet-backend/service/wallet-svr/internal/event"
 	"wallet-backend/service/wallet-svr/internal/logic"
 	"wallet-backend/service/wallet-svr/internal/svc"
 
 	"github.com/shopspring/decimal"
 )
 
+type ServiceStatus struct {
+	Name   string
+	Addr   string
+	Online bool
+}
+
+type ScanStatus struct {
+	Chain        string
+	ScannedBlock int64
+	LatestBlock  int64
+	Progress     float64
+}
+
+type WalletInfo struct {
+	Address  string
+	AddrType string
+	Token    string
+	Balance  string
+	Locked   string
+	IsSystem bool
+}
+
+type TransactionInfo struct {
+	ID     int64
+	TxType string
+	From   string
+	To     string
+	Amount string
+	Token  string
+	Fee    string
+	Status string
+	Time   string
+}
+
 type DashboardHandler struct {
 	svcCtx           *svc.ServiceContext
-	sseHandler       *event.SseHandler
+	sseHandler       *SseHandler
 	tmpl             *template.Template
 	blockLogic       logic.IBlockLogic
 	balanceLogic     logic.IBalanceLogic
@@ -28,7 +61,7 @@ type DashboardHandler struct {
 	sigRpc           chainrpc.ISigRPCClient
 }
 
-func NewDashboardHandler(svcCtx *svc.ServiceContext, sseHandler *event.SseHandler,
+func NewDashboardHandler(svcCtx *svc.ServiceContext, sseHandler *SseHandler,
 	blockLogic logic.IBlockLogic, balanceLogic logic.IBalanceLogic,
 	transactionLogic logic.ITransactionLogic, chainRpc chainrpc.IChainRpcClient,
 	sigRpc chainrpc.ISigRPCClient) *DashboardHandler {
@@ -52,7 +85,7 @@ func (h *DashboardHandler) HandleDashboard(w http.ResponseWriter, r *http.Reques
 		"Services":     h.getServices(),
 		"ScanStatus":   h.getScanStatus(ctx),
 		"Wallets":      h.getWallets(ctx),
-		"Transactions": h.getRecentTransactions(ctx),
+		"Transactions": h.getTransactions(ctx),
 	}
 	h.tmpl.ExecuteTemplate(w, "dashboard.html", data)
 }
@@ -73,45 +106,50 @@ func (h *DashboardHandler) HandleWallets(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *DashboardHandler) HandleTransactions(w http.ResponseWriter, r *http.Request) {
-	data := map[string]interface{}{"Transactions": h.getRecentTransactions(r.Context())}
+	data := map[string]interface{}{"Transactions": h.getTransactions(r.Context())}
 	h.tmpl.ExecuteTemplate(w, "transactions_partial", data)
 }
 
-func (h *DashboardHandler) getServices() []map[string]interface{} {
+func (h *DashboardHandler) getServices() []ServiceStatus {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 
 	_, nodeErr := h.chainRpc.GetBlockNum(ctx)
 	sigOnline := h.sigRpc.CheckHealth(ctx)
 
-	return []map[string]interface{}{
-		{"Name": "Wallet-SVR", "Addr": h.svcCtx.Config.ListenOn, "Online": true},
-		{"Name": "Sign-SVR", "Addr": h.svcCtx.Config.GRpcClientConf.SigSvrEndpoints[0], "Online": sigOnline},
-		{"Name": "Blockchain Node", "Addr": h.svcCtx.Config.Chain.ChainRpcUrls[0], "Online": nodeErr == nil},
+	return []ServiceStatus{
+		{Name: "Wallet-SVR", Addr: h.svcCtx.Config.ListenOn, Online: true},
+		{Name: "Sign-SVR", Addr: h.svcCtx.Config.GRpcClientConf.SigSvrEndpoints[0], Online: sigOnline},
+		{Name: "Blockchain Node", Addr: h.svcCtx.Config.Chain.ChainRpcUrls[0], Online: nodeErr == nil},
 	}
 }
 
-func (h *DashboardHandler) getScanStatus(ctx context.Context) map[string]interface{} {
-	status := map[string]interface{}{
-		"Chain":        h.svcCtx.Config.Chain.ChainName,
-		"ScannedBlock": 0,
-		"LatestBlock":  0,
-		"Progress":     0,
+func (h *DashboardHandler) getScanStatus(ctx context.Context) ScanStatus {
+	status := ScanStatus{
+		Chain: h.svcCtx.Config.Chain.ChainName,
 	}
 	lastBlock, _ := h.blockLogic.GetLatestBlock(ctx)
 	if lastBlock != nil {
-		status["LatestBlock"] = lastBlock.BlockNumber
+		status.ScannedBlock = lastBlock.BlockNumber
+	}
+	latestBlock, _ := h.chainRpc.GetBlockNum(ctx)
+	status.LatestBlock = int64(latestBlock)
+	if status.LatestBlock > 0 {
+		status.Progress = float64(status.ScannedBlock) / float64(status.LatestBlock) * 100
+		if status.Progress > 100 {
+			status.Progress = 100
+		}
 	}
 	return status
 }
 
-func (h *DashboardHandler) getWallets(ctx context.Context) []map[string]interface{} {
+func (h *DashboardHandler) getWallets(ctx context.Context) []WalletInfo {
 	internalTypes := constants.GetInternalAddressTypes()
 	internalBals, _ := h.balanceLogic.ListBalanceByAddressType(ctx, 0, 500, internalTypes, nil)
 	eoaBals, _ := h.balanceLogic.ListBalanceByAddressType(ctx, 0, 500,
 		[]constants.AddressType{constants.AddressTypeEOA}, nil)
 
-	var wallets []map[string]interface{}
+	var wallets []WalletInfo
 	for _, b := range internalBals {
 		wallets = append(wallets, walletItem(b.Address, b.AddressType, b.TokenAddress, b.Balance, b.LockBalance, true))
 	}
@@ -121,20 +159,20 @@ func (h *DashboardHandler) getWallets(ctx context.Context) []map[string]interfac
 	return wallets
 }
 
-func walletItem(addr, addrType, token string, balance, lockBalance decimal.Decimal, isSystem bool) map[string]interface{} {
-	return map[string]interface{}{
-		"Address":  addr,
-		"AddrType": addrType,
-		"Token":    tokenDisplayName(token, ""),
-		"Balance":  balance.String(),
-		"Locked":   lockBalance.String(),
-		"IsSystem": isSystem,
+func walletItem(addr, addrType, token string, balance, lockBalance decimal.Decimal, isSystem bool) WalletInfo {
+	return WalletInfo{
+		Address:  addr,
+		AddrType: addrType,
+		Token:    tokenDisplayName(token, ""),
+		Balance:  balance.String(),
+		Locked:   lockBalance.String(),
+		IsSystem: isSystem,
 	}
 }
 
-func (h *DashboardHandler) getRecentTransactions(ctx context.Context) []map[string]interface{} {
-	rawTxs, _ := h.transactionLogic.ListRecentRawTxs(ctx, 10)
-	txRecords, _ := h.transactionLogic.ListRecentTxRecords(ctx, 10)
+func (h *DashboardHandler) getTransactions(ctx context.Context) []TransactionInfo {
+	rawTxs, _ := h.transactionLogic.ListRecentRawTxs(ctx, nil, 50)
+	txRecords, _ := h.transactionLogic.ListRecentTxRecords(ctx, []string{string(constants.TxTypeDeposit)}, 50)
 
 	type txItem struct {
 		ID     int64
@@ -179,22 +217,22 @@ func (h *DashboardHandler) getRecentTransactions(ctx context.Context) []map[stri
 	sort.Slice(items, func(i, j int) bool {
 		return items[i].Time.After(items[j].Time)
 	})
-	if len(items) > 10 {
-		items = items[:10]
+	if len(items) > 50 {
+		items = items[:50]
 	}
 
-	var result []map[string]interface{}
+	var result []TransactionInfo
 	for _, item := range items {
-		result = append(result, map[string]interface{}{
-			"ID":     item.ID,
-			"TxType": item.TxType,
-			"From":   item.From,
-			"To":     item.To,
-			"Amount": item.Amount,
-			"Token":  item.Token,
-			"Fee":    item.Fee,
-			"Status": item.Status,
-			"Time":   item.Time.Format("01-02 15:04:05"),
+		result = append(result, TransactionInfo{
+			ID:     item.ID,
+			TxType: item.TxType,
+			From:   item.From,
+			To:     item.To,
+			Amount: item.Amount,
+			Token:  item.Token,
+			Fee:    item.Fee,
+			Status: item.Status,
+			Time:   item.Time.Format("01-02 15:04:05"),
 		})
 	}
 	return result
