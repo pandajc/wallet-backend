@@ -9,54 +9,103 @@ import (
 	"time"
 
 	"wallet-backend/internal/constants"
-	"wallet-backend/service/wallet-svr/internal/config"
+	"wallet-backend/service/wallet-svr/internal/chainrpc"
 	"wallet-backend/service/wallet-svr/internal/event"
 	"wallet-backend/service/wallet-svr/internal/logic"
+	"wallet-backend/service/wallet-svr/internal/svc"
 
 	"github.com/shopspring/decimal"
 )
 
 type DashboardHandler struct {
-	config           *config.Config
+	svcCtx           *svc.ServiceContext
 	sseHandler       *event.SseHandler
-	templates        *template.Template
+	tmpl             *template.Template
 	blockLogic       logic.IBlockLogic
 	balanceLogic     logic.IBalanceLogic
 	transactionLogic logic.ITransactionLogic
+	chainRpc         chainrpc.IChainRpcClient
+	sigRpc           chainrpc.ISigRPCClient
 }
 
-func NewDashboardHandler(c *config.Config, sseHandler *event.SseHandler, tmpl *template.Template,
-	blockLogic logic.IBlockLogic, balanceLogic logic.IBalanceLogic, transactionLogic logic.ITransactionLogic) *DashboardHandler {
+func NewDashboardHandler(svcCtx *svc.ServiceContext, sseHandler *event.SseHandler,
+	blockLogic logic.IBlockLogic, balanceLogic logic.IBalanceLogic,
+	transactionLogic logic.ITransactionLogic, chainRpc chainrpc.IChainRpcClient,
+	sigRpc chainrpc.ISigRPCClient) *DashboardHandler {
+	tmpl := template.Must(template.ParseFS(embedFS, "templates/*.html"))
 	return &DashboardHandler{
-		config:           c,
+		svcCtx:           svcCtx,
 		sseHandler:       sseHandler,
-		templates:        tmpl,
+		tmpl:             tmpl,
 		blockLogic:       blockLogic,
 		balanceLogic:     balanceLogic,
 		transactionLogic: transactionLogic,
+		chainRpc:         chainRpc,
+		sigRpc:           sigRpc,
 	}
 }
 
 func (h *DashboardHandler) HandleDashboard(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	services := []map[string]interface{}{
-		{"Name": "Wallet-SVR", "Addr": h.config.ListenOn, "Online": true},
-		{"Name": "Sign-SVR", "Addr": "127.0.0.1:8081", "Online": true},
-		{"Name": "Blockchain Node", "Addr": h.config.Chain.ChainRpcUrls[0], "Online": true},
+	data := map[string]interface{}{
+		"Services":     h.getServices(),
+		"ScanStatus":   h.getScanStatus(ctx),
+		"Wallets":      h.getWallets(ctx),
+		"Transactions": h.getRecentTransactions(ctx),
 	}
+	h.tmpl.ExecuteTemplate(w, "dashboard.html", data)
+}
 
-	scanStatus := map[string]interface{}{
-		"Chain":        h.config.Chain.ChainName,
+func (h *DashboardHandler) HandleStatus(w http.ResponseWriter, r *http.Request) {
+	data := map[string]interface{}{"Services": h.getServices()}
+	h.tmpl.ExecuteTemplate(w, "status_partial", data)
+}
+
+func (h *DashboardHandler) HandleScanStatus(w http.ResponseWriter, r *http.Request) {
+	data := map[string]interface{}{"ScanStatus": h.getScanStatus(r.Context())}
+	h.tmpl.ExecuteTemplate(w, "scan_status_partial", data)
+}
+
+func (h *DashboardHandler) HandleWallets(w http.ResponseWriter, r *http.Request) {
+	data := map[string]interface{}{"Wallets": h.getWallets(r.Context())}
+	h.tmpl.ExecuteTemplate(w, "wallets_partial", data)
+}
+
+func (h *DashboardHandler) HandleTransactions(w http.ResponseWriter, r *http.Request) {
+	data := map[string]interface{}{"Transactions": h.getRecentTransactions(r.Context())}
+	h.tmpl.ExecuteTemplate(w, "transactions_partial", data)
+}
+
+func (h *DashboardHandler) getServices() []map[string]interface{} {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	_, nodeErr := h.chainRpc.GetBlockNum(ctx)
+	sigOnline := h.sigRpc.CheckHealth(ctx)
+
+	return []map[string]interface{}{
+		{"Name": "Wallet-SVR", "Addr": h.svcCtx.Config.ListenOn, "Online": true},
+		{"Name": "Sign-SVR", "Addr": h.svcCtx.Config.GRpcClientConf.SigSvrEndpoints[0], "Online": sigOnline},
+		{"Name": "Blockchain Node", "Addr": h.svcCtx.Config.Chain.ChainRpcUrls[0], "Online": nodeErr == nil},
+	}
+}
+
+func (h *DashboardHandler) getScanStatus(ctx context.Context) map[string]interface{} {
+	status := map[string]interface{}{
+		"Chain":        h.svcCtx.Config.Chain.ChainName,
 		"ScannedBlock": 0,
 		"LatestBlock":  0,
 		"Progress":     0,
 	}
 	lastBlock, _ := h.blockLogic.GetLatestBlock(ctx)
 	if lastBlock != nil {
-		scanStatus["ScannedBlock"] = lastBlock.BlockNumber
+		status["LatestBlock"] = lastBlock.BlockNumber
 	}
+	return status
+}
 
+func (h *DashboardHandler) getWallets(ctx context.Context) []map[string]interface{} {
 	internalTypes := constants.GetInternalAddressTypes()
 	internalBals, _ := h.balanceLogic.ListBalanceByAddressType(ctx, 0, 500, internalTypes, nil)
 	eoaBals, _ := h.balanceLogic.ListBalanceByAddressType(ctx, 0, 500,
@@ -69,16 +118,7 @@ func (h *DashboardHandler) HandleDashboard(w http.ResponseWriter, r *http.Reques
 	for _, b := range eoaBals {
 		wallets = append(wallets, walletItem(b.Address, b.AddressType, b.TokenAddress, b.Balance, b.LockBalance, false))
 	}
-
-	transactions := h.getRecentTransactions(ctx)
-
-	data := map[string]interface{}{
-		"Services":     services,
-		"ScanStatus":   scanStatus,
-		"Wallets":      wallets,
-		"Transactions": transactions,
-	}
-	h.templates.ExecuteTemplate(w, "dashboard.html", data)
+	return wallets
 }
 
 func walletItem(addr, addrType, token string, balance, lockBalance decimal.Decimal, isSystem bool) map[string]interface{} {

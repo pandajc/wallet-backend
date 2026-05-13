@@ -11,6 +11,7 @@ import (
 	"wallet-backend/internal/errs"
 	"wallet-backend/service/wallet-svr/dao/model"
 	"wallet-backend/service/wallet-svr/internal/chainrpc"
+	"wallet-backend/service/wallet-svr/internal/event"
 	"wallet-backend/service/wallet-svr/internal/svc"
 	"wallet-backend/service/wallet-svr/internal/types"
 
@@ -467,9 +468,15 @@ func (d *ChainScannerLogic) updateTx(ctx context.Context, params *types.UpdateTx
 		logc.Errorf(ctx, "UpdateRawTxStatusAndCreateTx err: %v, tx hash: %v", err, tx.Hash)
 		return err
 	}
+
+		status := string(constants.TxStatusSuccess)
+		if confirmed.Status != 1 {
+			status = string(constants.TxStatusFailed)
+		}
+		publishEvent(ctx, d.svcCtx, string(txType), event.ActionDetected, tx.From, tx.To,
+			tx.Amount.String(), tx.TokenAddress, status, tx.Hash)
 	return nil
 }
-
 func (d *ChainScannerLogic) checkAndInitBalance(ctx context.Context, tx *types.Transaction, txDB *gorm.DB) error {
 	hasInternalAddressType := false
 	for _, at := range constants.GetInternalAddressTypes() {

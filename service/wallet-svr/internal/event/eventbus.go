@@ -20,6 +20,15 @@ type DashboardEvent struct {
 	TxHash    string    `json:"tx_hash"`
 }
 
+type EventAction string
+
+const (
+	ActionCreated    EventAction = "created"
+	ActionBroadcast  EventAction = "broadcast"
+	ActionDetected   EventAction = "detected"
+	ActionConfirmed  EventAction = "confirmed"
+)
+
 const maxHistory = 100
 
 type SseHandler struct {

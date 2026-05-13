@@ -1,0 +1,11 @@
+{{define "status_partial"}}
+{{range .Services}}
+<div class="status-card">
+  <div class="name">
+    <span class="status-indicator {{if .Online}}online{{else}}offline{{end}}"></span>
+    {{.Name}}
+  </div>
+  <div class="addr">{{.Addr}}</div>
+</div>
+{{end}}
+{{end}}

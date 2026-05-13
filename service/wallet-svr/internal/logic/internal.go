@@ -9,6 +9,7 @@ import (
 	"wallet-backend/internal/utils"
 	"wallet-backend/service/wallet-svr/dao/model"
 	"wallet-backend/service/wallet-svr/internal/chainrpc"
+	"wallet-backend/service/wallet-svr/internal/event"
 	"wallet-backend/service/wallet-svr/internal/svc"
 	"wallet-backend/service/wallet-svr/internal/types"
 
@@ -190,6 +191,11 @@ func (l *InternalLogic) collectToken(ctx context.Context, bals []*model.BalanceT
 	err := l.transactionLogic.BatchCreateNoSignTransaction(ctx, txDTOs)
 	if err != nil {
 		logc.Errorf(ctx, "collectToken BatchCreateNoSignTransaction err: %v", err)
+		return
+	}
+	for _, dto := range txDTOs {
+		publishEvent(ctx, l.svcCtx, string(constants.TxTypeCollection), event.ActionCreated,
+			dto.FromAddress, dto.ToAddress, dto.Amount.String(), dto.TokenAddress, string(constants.TxStatusCreateUnsigned), "")
 	}
 }
 
@@ -234,6 +240,10 @@ func (l *InternalLogic) depositFee(ctx context.Context, addressTabs []*model.Add
 	if err != nil {
 		logc.Errorf(ctx, "depositFee BatchCreateNoSignTransaction err: %v", err)
 		return
+	}
+	for _, tab := range addressTabs {
+		publishEvent(ctx, l.svcCtx, string(constants.TxTypeDepositFee), event.ActionCreated,
+			feeWalletAddr, tab.Address, amount.String(), "", string(constants.TxStatusCreateUnsigned), "")
 	}
 	var addressList []string
 	for _, tab := range addressTabs {
@@ -364,6 +374,10 @@ func (l *InternalLogic) AllocateTask(ctx context.Context) {
 		logc.Errorf(ctx, "allocate task CreateInternalTransaction err: %v", err)
 		return
 	}
+	for _, dto := range txDTOs {
+		publishEvent(ctx, l.svcCtx, string(dto.Txtype), event.ActionCreated,
+			dto.FromAddress, dto.ToAddress, dto.Amount.String(), dto.TokenAddress, string(constants.TxStatusCreateUnsigned), "")
+	}
 	logc.Infof(ctx, "allocate task done")
 }
 
@@ -438,3 +452,4 @@ func (l *InternalLogic) SyncInternalBalanceTask(ctx context.Context) {
 	}
 	logc.Infof(ctx, "SyncInternalBalanceTask done")
 }
+

@@ -11,6 +11,7 @@ import (
 	"github.com/zeromicro/go-zero/core/logc"
 	"github.com/zeromicro/go-zero/zrpc"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/health/grpc_health_v1"
 )
 
 func LoggingInterceptor(ctx context.Context, method string, req, reply interface{}, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
@@ -20,25 +21,32 @@ func LoggingInterceptor(ctx context.Context, method string, req, reply interface
 }
 
 type SigRPCClient struct {
-	client sign.SignServiceClient
-	svcCtx *svc.ServiceContext
+	client   sign.SignServiceClient
+	zrpcConn zrpc.Client
+	svcCtx   *svc.ServiceContext
 }
 
 func NewSigRPCClient(svcCtx *svc.ServiceContext) ISigRPCClient {
 	clientConf := zrpc.RpcClientConf{}
 	conf.FillDefault(&clientConf)
-	clientConf.Target = "dns:///127.0.0.1:8081"
+	clientConf.Endpoints = svcCtx.Config.GRpcClientConf.SigSvrEndpoints
+	// clientConf.Target = "dns:///127.0.0.1:8081"
 	clientConf.NonBlock = true
 	clientConf.Timeout = 1000 // 连接超时 1 秒，快速失败
-	conn, err := zrpc.NewClient(clientConf, zrpc.WithUnaryClientInterceptor(LoggingInterceptor))
+	zrpcConn, err := zrpc.NewClient(clientConf, zrpc.WithUnaryClientInterceptor(LoggingInterceptor))
 	if err != nil {
 		logc.Errorf(context.Background(), "NewSigRPCClient failed (will retry when using), err: %v", err)
-		// NonBlock=true 下，连接失败不会 panic，客户端会在后台重试
 	}
 	return &SigRPCClient{
-		client: sign.NewSignServiceClient(conn.Conn()),
-		svcCtx: svcCtx,
+		client:   sign.NewSignServiceClient(zrpcConn.Conn()),
+		zrpcConn: zrpcConn,
+		svcCtx:   svcCtx,
 	}
+}
+
+func (s *SigRPCClient) CheckHealth(ctx context.Context) bool {
+	resp, err := grpc_health_v1.NewHealthClient(s.zrpcConn.Conn()).Check(ctx, &grpc_health_v1.HealthCheckRequest{})
+	return err == nil && resp.GetStatus() == grpc_health_v1.HealthCheckResponse_SERVING
 }
 
 func (s *SigRPCClient) Sign(ctx context.Context, sigAlg constants.SigAlg, publicKey, data string) (*sign.SignatureResponse, error) {

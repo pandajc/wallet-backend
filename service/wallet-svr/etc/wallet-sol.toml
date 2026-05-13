@@ -8,8 +8,8 @@ Name = "wallet.dashboard"
 Port = 8090
 Host = "0.0.0.0"
 
-[SigSvrRpcClientConf]
-Endpoints = ["0.0.0.0:8081"]
+[GRpcClientConf]
+SigSvrEndpoints = ["0.0.0.0:8081"]
 
 [Database]
 # DSN = "root:123456@tcp(127.0.0.1:3306)/wallet?charset=utf8mb4&parseTime=True&loc=Local"

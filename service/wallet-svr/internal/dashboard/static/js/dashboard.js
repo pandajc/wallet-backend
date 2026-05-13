@@ -3,6 +3,36 @@
   if (!eventLog) return;
 
   var maxEvents = 100;
+  var emptyMsg = null;
+  var walletSvrOnline = true;
+
+  function showEmpty() {
+    if (!emptyMsg) {
+      emptyMsg = document.createElement('div');
+      emptyMsg.className = 'empty-events';
+      emptyMsg.textContent = 'No events yet...';
+      eventLog.appendChild(emptyMsg);
+    }
+  }
+
+  function hideEmpty() {
+    if (emptyMsg && emptyMsg.parentNode) {
+      emptyMsg.parentNode.removeChild(emptyMsg);
+      emptyMsg = null;
+    }
+  }
+
+  function updateWalletSvrStatus(online) {
+    walletSvrOnline = online;
+    var indicators = document.querySelectorAll('.status-indicator');
+    indicators.forEach(function(ind) {
+      var card = ind.closest('.status-card');
+      if (card && card.textContent.includes('Wallet-SVR')) {
+        ind.classList.toggle('online', online);
+        ind.classList.toggle('offline', !online);
+      }
+    });
+  }
 
   function formatTime(ts) {
     var d = new Date(ts);
@@ -16,6 +46,8 @@
   }
 
   function appendEvent(evt) {
+    hideEmpty();
+
     var line = document.createElement('div');
     line.className = 'event-line';
 
@@ -52,6 +84,18 @@
       source.close();
       setTimeout(connectSSE, 3000);
     };
+  }
+
+  // Hook into htmx to detect API failures
+  document.body.addEventListener('htmx:afterRequest', function(evt) {
+    if (evt.detail.xhr.status === 0 || evt.detail.xhr.status >= 500) {
+      updateWalletSvrStatus(false);
+    }
+  });
+
+  // 初始检查是否为空
+  if (eventLog.children.length === 0) {
+    showEmpty();
   }
 
   connectSSE();

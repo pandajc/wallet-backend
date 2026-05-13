@@ -1,0 +1,19 @@
+{{define "scan_status_partial"}}
+<div class="scan-info">
+  <div>
+    <div class="label">Chain</div>
+    <div class="value">{{.ScanStatus.Chain}}</div>
+  </div>
+  <div>
+    <div class="label">Scanned Block</div>
+    <div class="value">{{.ScanStatus.ScannedBlock}}</div>
+  </div>
+  <div>
+    <div class="label">Latest Block</div>
+    <div class="value">{{.ScanStatus.LatestBlock}}</div>
+  </div>
+</div>
+<div class="progress-bar">
+  <div class="fill" style='width: {{.ScanStatus.Progress}}%'></div>
+</div>
+{{end}}

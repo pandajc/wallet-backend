@@ -9,10 +9,15 @@ import (
 
 type Config struct {
 	zrpc.RpcServerConf
-	Rest    rest.RestConf
-	Chain    ChainConfig
-	Database DatabaseConfig
-	Business Business
+	Rest           rest.RestConf
+	Chain          ChainConfig
+	Database       DatabaseConfig
+	GRpcClientConf GRpcClientConf
+	Business       Business
+}
+
+type GRpcClientConf struct {
+	SigSvrEndpoints []string
 }
 
 type DatabaseConfig struct {

@@ -1,0 +1,22 @@
+{{define "transactions_partial"}}
+<table>
+  <thead>
+    <tr><th>ID</th><th>Type</th><th>From</th><th>To</th><th>Amount</th><th>Token</th><th>Fee</th><th>Status</th><th>Time</th></tr>
+  </thead>
+  <tbody>
+    {{range .Transactions}}
+    <tr>
+      <td>{{.ID}}</td>
+      <td>{{.TxType}}</td>
+      <td title="{{.From}}">{{.From}}</td>
+      <td title="{{.To}}">{{.To}}</td>
+      <td>{{.Amount}}</td>
+      <td>{{.Token}}</td>
+      <td>{{.Fee}}</td>
+      <td class="status-{{.Status}}">{{.Status}}</td>
+      <td>{{.Time}}</td>
+    </tr>
+    {{end}}
+  </tbody>
+</table>
+{{end}}

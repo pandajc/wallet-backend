@@ -11,6 +11,7 @@ import (
 	"wallet-backend/service/wallet-svr/dao/model"
 	"wallet-backend/service/wallet-svr/dao/query"
 	"wallet-backend/service/wallet-svr/internal/chainrpc"
+	"wallet-backend/service/wallet-svr/internal/event"
 	"wallet-backend/service/wallet-svr/internal/svc"
 	"wallet-backend/service/wallet-svr/internal/types"
 	"wallet-backend/service/wallet-svr/pb/walletsvr"
@@ -308,7 +309,12 @@ func (l *TransactionLogic) SendRawTransaction(ctx context.Context, txID int64) e
 		Hash:      &txHash,
 		Status:    &status,
 	}
-	return l.UpdateRawTransaction(ctx, txp, nil)
+	err = l.UpdateRawTransaction(ctx, txp, nil)
+	if err == nil {
+			publishEvent(ctx, l.svcCtx, tx.TxType, event.ActionBroadcast, tx.FromAddress, tx.ToAddress,
+				tx.Amount.String(), tx.TokenAddress, string(constants.TxStatusBroadcasted), txHash)
+	}
+	return err
 }
 
 func (l *TransactionLogic) ListRawTxsByPage(ctx context.Context, status []constants.TxStatus, offset int, limit int) ([]*model.TransactionRawTab, error) {
@@ -464,10 +470,15 @@ func (l *TransactionLogic) UpdateRawTxStatus(ctx context.Context, tx *types.Tran
 	}
 
 	logc.Infof(ctx, "UpdateRawTxStatus updated rows: %d, hash: %s", result.RowsAffected, confirmed.Hash)
+
+		status := constants.TxStatusSuccess
+		if confirmed.Status != 1 {
+			status = constants.TxStatusFailed
+		}
+		publishEvent(ctx, l.svcCtx, "", event.ActionConfirmed, "", "", "", "", string(status), confirmed.Hash)
+
 	return nil
 }
-
-// 创建交易记录
 func (l *TransactionLogic) CreateTxRecord(ctx context.Context, params *types.UpdateTxParams, db *gorm.DB) error {
 	logc.Infof(ctx, "CreateTxRecord tx: %v, confirmed: %v", params.Tx, params.Confirmed)
 	if params.Tx == nil || params.Confirmed == nil {
@@ -514,3 +525,4 @@ func (l *TransactionLogic) ListRecentTxRecords(ctx context.Context, limit int) (
 	tt := query.TransactionTab
 	return tt.WithContext(ctx).Order(tt.CreateTime.Desc()).Limit(limit).Find()
 }
+

@@ -4,6 +4,7 @@ package kessokuinject
 
 import (
 	"wallet-backend/service/wallet-svr/internal/chainrpc"
+	"wallet-backend/service/wallet-svr/internal/dashboard"
 	"wallet-backend/service/wallet-svr/internal/event"
 	"wallet-backend/service/wallet-svr/internal/logic"
 	"wallet-backend/service/wallet-svr/internal/server"
@@ -30,6 +31,8 @@ var AllSet = kessoku.Set(
 	kessoku.Provide(logic.NewWalletServiceLogic),
 	kessoku.Provide(event.NewSseHandler),
 	kessoku.Provide(event.NewEventBus),
+	kessoku.Provide(dashboard.NewDashboardHandler),
+	kessoku.Provide(dashboard.NewDashboardServer),
 )
 var _ = kessoku.Inject[*App](
 	"InitializeApp",
@@ -40,33 +43,19 @@ var _ = kessoku.Inject[*App](
 type App struct {
 	WalletServiceServer *server.WalletServiceServer
 	ChainScannerLogic   logic.IChainScannerLogic
-	SseHandler          *event.SseHandler
-	EventBus            *event.EventBus
-	BlockLogic          logic.IBlockLogic
-	BalanceLogic        logic.IBalanceLogic
-	TransactionLogic    logic.ITransactionLogic
-	ServiceContext      *svc.ServiceContext
+	DashboardServer     *dashboard.DashboardServer
 }
 
 func newApp(
 	walletServiceServer *server.WalletServiceServer,
 	chainScannerLogic logic.IChainScannerLogic,
-	sseHandler *event.SseHandler,
-	eventBus *event.EventBus,
-	blockLogic logic.IBlockLogic,
-	balanceLogic logic.IBalanceLogic,
-	transactionLogic logic.ITransactionLogic,
-	serviceContext *svc.ServiceContext) *App {
-	serviceContext.EventBus = eventBus
+	dashboardServer *dashboard.DashboardServer,
+) *App {
+
 	app := &App{
 		WalletServiceServer: walletServiceServer,
 		ChainScannerLogic:   chainScannerLogic,
-		SseHandler:          sseHandler,
-		EventBus:            eventBus,
-		BlockLogic:          blockLogic,
-		BalanceLogic:        balanceLogic,
-		TransactionLogic:    transactionLogic,
-		ServiceContext:      serviceContext,
+		DashboardServer:     dashboardServer,
 	}
 	return app
 }

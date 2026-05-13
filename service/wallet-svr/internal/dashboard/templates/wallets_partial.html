@@ -1,0 +1,18 @@
+{{define "wallets_partial"}}
+<table>
+  <thead>
+    <tr><th>Type</th><th>Address</th><th>Token</th><th>Balance</th><th>Locked</th></tr>
+  </thead>
+  <tbody>
+    {{range .Wallets}}
+    <tr>
+      <td><span class="badge {{if .IsSystem}}badge-system{{else}}badge-eoa{{end}}">{{.AddrType}}</span></td>
+      <td title="{{.Address}}">{{.Address}}</td>
+      <td>{{.Token}}</td>
+      <td>{{.Balance}}</td>
+      <td>{{.Locked}}</td>
+    </tr>
+    {{end}}
+  </tbody>
+</table>
+{{end}}

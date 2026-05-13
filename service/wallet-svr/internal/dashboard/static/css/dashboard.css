@@ -62,6 +62,25 @@ body {
 .panel-body {
   overflow-y: auto;
   flex: 1;
+  min-height: 80px;
+}
+
+/* Status and Scan panels need less space */
+.status-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+}
+
+/* Events panel takes remaining vertical space */
+.events-panel {
+  grid-column: 1 / -1;
+  height: 220px;
+}
+
+.events-panel .panel-body {
+  height: 100%;
+  overflow-y: auto;
 }
 
 /* Status cards */
@@ -203,6 +222,14 @@ tr:hover { background: #1c2128; }
   font-family: monospace;
   font-size: 14px;
   line-height: 2;
+}
+
+.empty-events {
+  text-align: center;
+  padding: 60px 0;
+  color: #484f58;
+  font-style: italic;
+  font-size: 14px;
 }
 
 .event-line {

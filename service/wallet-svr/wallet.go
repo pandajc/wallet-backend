@@ -6,9 +6,7 @@ import (
 	"fmt"
 
 	"wallet-backend/internal/errs"
-	"wallet-backend/service/wallet-svr/internal/dashboard"
 	"wallet-backend/service/wallet-svr/internal/config"
-	"wallet-backend/service/wallet-svr/internal/event"
 	"wallet-backend/service/wallet-svr/internal/kessokuinject"
 	"wallet-backend/service/wallet-svr/pb/walletsvr"
 
@@ -35,17 +33,14 @@ func main() {
 	logConf.Encoding = "plain"
 	logc.MustSetup(logConf)
 	ctx := context.Background()
+
 	app := kessokuinject.InitializeApp(c, ctx)
 	app.ChainScannerLogic.Prepare(ctx)
 	app.ChainScannerLogic.StartInternalTasks(ctx)
 	app.ChainScannerLogic.StartScan(ctx)
-
-	if c.Rest.Port != 0 {
-		startSseBridge(app.EventBus, app.SseHandler)
-		dashboardSvr := dashboard.NewDashboardServer(c, app.SseHandler, app.BlockLogic, app.BalanceLogic, app.TransactionLogic)
-		defer dashboardSvr.Stop()
-		go dashboardSvr.Start()
-		fmt.Printf("Starting dashboard at 0.0.0.0:%d...\n", c.Rest.Port)
+	if app.DashboardServer.IsAvailable() {
+		defer app.DashboardServer.Stop()
+		app.DashboardServer.Start()
 	}
 
 	s := zrpc.MustNewServer(c.RpcServerConf, func(grpcServer *grpc.Server) {
@@ -58,15 +53,6 @@ func main() {
 	fmt.Printf("Starting rpc server at %s...\n", c.ListenOn)
 	s.AddUnaryInterceptors(handleRespErrInterceptor)
 	s.Start()
-}
-
-func startSseBridge(bus *event.EventBus, sse *event.SseHandler) {
-	ch := bus.Subscribe()
-	go func() {
-		for evt := range ch {
-			sse.Publish(evt)
-		}
-	}()
 }
 
 func handleRespErrInterceptor(ctx context.Context, req any, info *grpc.UnaryServerInfo,
