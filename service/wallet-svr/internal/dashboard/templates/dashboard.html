@@ -11,8 +11,7 @@
 
 <nav class="navbar">
   <h1>Wallet Monitor</h1>
-  <a href="/">Dashboard</a>
-  <a href="/swagger">Swagger UI</a>
+  <button class="api-btn" onclick="openApiModal()">API</button>
 </nav>
 
 <div class="dashboard">
@@ -118,5 +117,97 @@
 </div>
 
 <script src="/static/js/dashboard.js"></script>
+<script>window.chainName = "{{.ChainName}}";</script>
+
+<!-- API Modal -->
+<div class="modal-overlay" id="api-modal-overlay" onclick="closeApiModal()"></div>
+<div class="modal" id="api-modal">
+  <div class="modal-header">
+    <h2>API Testing</h2>
+    <button class="modal-close" onclick="closeApiModal()">&times;</button>
+  </div>
+  <div class="tab-bar">
+    <button class="tab-btn active" onclick="switchTab('withdraw')">Withdraw</button>
+    <button class="tab-btn" onclick="switchTab('apply')">ApplyAccounts</button>
+    <button class="tab-btn" onclick="switchTab('addtoken')">AddToken</button>
+    <button class="tab-btn" onclick="switchTab('initata')">InitATA</button>
+  </div>
+  <div class="tab-content">
+
+    <!-- Withdraw -->
+    <div class="tab-pane active" id="tab-withdraw">
+      <div class="form-group">
+        <label>From Address</label>
+        <input type="text" id="wd-from" placeholder="Withdraw from address">
+      </div>
+      <div class="form-group">
+        <label>To Address</label>
+        <input type="text" id="wd-to" placeholder="Withdraw to address">
+      </div>
+      <div class="form-group">
+        <label>Amount</label>
+        <input type="text" id="wd-amount" placeholder="Amount to withdraw">
+      </div>
+      <div class="form-group">
+        <label>Token Address (optional)</label>
+        <input type="text" id="wd-token" placeholder="Leave empty for native token">
+      </div>
+      <button class="submit-btn" onclick="submitWithdraw()">Submit</button>
+      <div class="api-response" id="resp-withdraw"></div>
+    </div>
+
+    <!-- ApplyAccounts -->
+    <div class="tab-pane" id="tab-apply">
+      <div class="solana-note" id="solana-note">
+        For Solana chains, call <b>InitATA</b> first to initialize token accounts before depositing.
+      </div>
+      <div class="form-group">
+        <label>Count</label>
+        <input type="number" id="ap-count" value="1" min="1" max="100">
+      </div>
+      <div class="form-group">
+        <label>Address Type</label>
+        <select id="ap-type">
+          <option value="eoa">eoa</option>
+          <option value="collect">collect</option>
+          <option value="withdraw">withdraw</option>
+          <option value="fee">fee</option>
+          <option value="cold">cold</option>
+        </select>
+      </div>
+      <button class="submit-btn" onclick="submitApplyAccounts()">Submit</button>
+      <div class="api-response" id="resp-apply"></div>
+    </div>
+
+    <!-- AddToken -->
+    <div class="tab-pane" id="tab-addtoken">
+      <div class="form-group">
+        <label>Token Address</label>
+        <input type="text" id="at-address" placeholder="Token contract address">
+      </div>
+      <div class="form-group">
+        <label>Collect Threshold</label>
+        <input type="text" id="at-threshold" placeholder="Collect threshold amount">
+      </div>
+      <button class="submit-btn" onclick="submitAddToken()">Submit</button>
+      <div class="api-response" id="resp-addtoken"></div>
+    </div>
+
+    <!-- InitATA -->
+    <div class="tab-pane" id="tab-initata">
+      <div class="form-group">
+        <label>Owner Addresses (one per line)</label>
+        <textarea id="ia-owners" rows="4" placeholder="Enter owner addresses, one per line"></textarea>
+      </div>
+      <div class="form-group">
+        <label>Token Address</label>
+        <input type="text" id="ia-token" placeholder="Mint / Token address">
+      </div>
+      <button class="submit-btn" onclick="submitInitATA()">Submit</button>
+      <div class="api-response" id="resp-initata"></div>
+    </div>
+
+  </div>
+</div>
 </body>
 </html>

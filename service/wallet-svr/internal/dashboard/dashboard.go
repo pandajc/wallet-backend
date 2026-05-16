@@ -20,6 +20,7 @@ type DashboardServer struct {
 	handler          *DashboardHandler
 	server           *rest.Server
 	sseHandler       *SseHandler
+	apiHandler       *ApiHandler
 	eventBus         *event.EventBus
 	DashboardHandler *DashboardHandler
 	subscribeCh      chan *event.DashboardEvent
@@ -27,7 +28,7 @@ type DashboardServer struct {
 }
 
 func NewDashboardServer(svcCtx *svc.ServiceContext, sseHandler *SseHandler,
-	handler *DashboardHandler) *DashboardServer {
+	handler *DashboardHandler, apiHandler *ApiHandler) *DashboardServer {
 
 	subFS, _ := fs.Sub(embedFS, "static")
 	server := rest.MustNewServer(svcCtx.Config.Rest,
@@ -38,6 +39,7 @@ func NewDashboardServer(svcCtx *svc.ServiceContext, sseHandler *SseHandler,
 		available:        true,
 		server:           server,
 		handler:          handler,
+		apiHandler:       apiHandler,
 		sseHandler:       sseHandler,
 		eventBus:         svcCtx.EventBus,
 		DashboardHandler: handler,
@@ -62,6 +64,13 @@ func (ds *DashboardServer) registerRoutes() {
 		Path:    "/api/events",
 		Handler: ds.sseHandler.Serve,
 	}, rest.WithTimeout(0))
+
+	ds.server.AddRoutes([]rest.Route{
+		{Method: http.MethodPost, Path: "/api/withdraw", Handler: ds.apiHandler.HandleWithdraw},
+		{Method: http.MethodPost, Path: "/api/apply-accounts", Handler: ds.apiHandler.HandleApplyAccounts},
+		{Method: http.MethodPost, Path: "/api/add-token", Handler: ds.apiHandler.HandleAddToken},
+		{Method: http.MethodPost, Path: "/api/init-ata", Handler: ds.apiHandler.HandleInitATA},
+	})
 }
 
 func (ds *DashboardServer) Start() {

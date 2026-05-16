@@ -2,7 +2,7 @@
 // versions:
 // - protoc-gen-go-grpc v1.5.1
 // - protoc             v3.20.3
-// source: wallet.proto
+// source: pb/wallet.proto
 
 package walletsvr
 
@@ -243,5 +243,5 @@ var WalletService_ServiceDesc = grpc.ServiceDesc{
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
-	Metadata: "wallet.proto",
+	Metadata: "pb/wallet.proto",
 }

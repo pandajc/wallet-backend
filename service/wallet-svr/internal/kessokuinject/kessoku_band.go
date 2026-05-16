@@ -30,8 +30,9 @@ func InitializeApp(config0 *config.Config, ctx context.Context) *App {
 	walletServiceServer := kessoku.Provide(server.NewWalletServiceServer).Fn()(serviceContext, iwalletServiceLogic, itransactionLogic)
 	iinternalLogic := kessoku.Provide(logic.NewInternalLogic).Fn()(serviceContext, ichainRpcClient, ibalanceLogic, itransactionLogic, itokenLogic, iaddressLogic)
 	dashboardHandler := kessoku.Provide(dashboard.NewDashboardHandler).Fn()(serviceContext, sseHandler, iblockLogic, ibalanceLogic, itransactionLogic, ichainRpcClient, isigRPCClient)
+	apiHandler := kessoku.Provide(dashboard.NewApiHandler).Fn()(iwalletServiceLogic, itransactionLogic)
 	ichainScannerLogic := kessoku.Provide(logic.NewChainScannerLogic).Fn()(serviceContext, ichainRpcClient, iaddressLogic, iblockLogic, itransactionLogic, ibalanceLogic, itokenLogic, iinternalLogic, iatalogic, ilogicAdaptor, ibloomFilterMgr)
-	dashboardServer := kessoku.Provide(dashboard.NewDashboardServer).Fn()(serviceContext, sseHandler, dashboardHandler)
+	dashboardServer := kessoku.Provide(dashboard.NewDashboardServer).Fn()(serviceContext, sseHandler, dashboardHandler, apiHandler)
 	app := kessoku.Provide(newApp).Fn()(walletServiceServer, ichainScannerLogic, dashboardServer)
 	return app
 }

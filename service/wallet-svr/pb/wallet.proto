@@ -55,6 +55,7 @@ message InitATAResp {
     message TokenAccount {
         string owner = 1;  // 所有者地址
         string ata = 2;  // ata地址
+        bool is_new = 3;  // 是否新增
     }
 }
 

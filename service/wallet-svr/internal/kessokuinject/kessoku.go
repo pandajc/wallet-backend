@@ -30,6 +30,7 @@ var AllSet = kessoku.Set(
 	kessoku.Provide(logic.NewWalletServiceLogic),
 	kessoku.Provide(dashboard.NewSseHandler),
 	kessoku.Provide(dashboard.NewDashboardHandler),
+	kessoku.Provide(dashboard.NewApiHandler),
 	kessoku.Provide(dashboard.NewDashboardServer),
 )
 var _ = kessoku.Inject[*App](

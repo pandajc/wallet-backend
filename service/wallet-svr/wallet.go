@@ -12,7 +12,6 @@ import (
 
 	"github.com/zeromicro/go-zero/core/conf"
 	"github.com/zeromicro/go-zero/core/logc"
-	"github.com/zeromicro/go-zero/core/service"
 	"github.com/zeromicro/go-zero/zrpc"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -45,9 +44,9 @@ func main() {
 
 	s := zrpc.MustNewServer(c.RpcServerConf, func(grpcServer *grpc.Server) {
 		walletsvr.RegisterWalletServiceServer(grpcServer, app.WalletServiceServer)
-		if c.Mode == service.DevMode || c.Mode == service.TestMode {
-			reflection.Register(grpcServer)
-		}
+		// if c.Mode == service.DevMode || c.Mode == service.TestMode {
+		reflection.Register(grpcServer)
+		// }
 	})
 	defer s.Stop()
 	fmt.Printf("Starting rpc server at %s...\n", c.ListenOn)
@@ -59,8 +58,11 @@ func handleRespErrInterceptor(ctx context.Context, req any, info *grpc.UnaryServ
 	handler grpc.UnaryHandler) (any, error) {
 	resp, err := handler(ctx, req)
 	if err != nil {
-		if respErr, ok := err.(*errs.RespErr); ok {
-			return nil, status.Error(codes.Code(respErr.Code), respErr.Msg)
+		if bizErr, ok := errs.IsBizError(err); ok {
+			logc.Errorf(ctx, "BizError: code=%d msg=%s method=%s", bizErr.GetCode(), bizErr.GetMsg(), info.FullMethod)
+			st, _ := status.New(codes.Unknown, bizErr.GetMsg()).
+				WithDetails(bizErr)
+			return nil, st.Err()
 		}
 	}
 	return resp, err

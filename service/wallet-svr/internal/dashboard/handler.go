@@ -86,6 +86,7 @@ func (h *DashboardHandler) HandleDashboard(w http.ResponseWriter, r *http.Reques
 		"ScanStatus":   h.getScanStatus(ctx),
 		"Wallets":      h.getWallets(ctx),
 		"Transactions": h.getTransactions(ctx),
+		"ChainName":    h.svcCtx.Config.Chain.ChainName,
 	}
 	h.tmpl.ExecuteTemplate(w, "dashboard.html", data)
 }
@@ -156,6 +157,15 @@ func (h *DashboardHandler) getWallets(ctx context.Context) []WalletInfo {
 	for _, b := range eoaBals {
 		wallets = append(wallets, walletItem(b.Address, b.AddressType, b.TokenAddress, b.Balance, b.LockBalance, false))
 	}
+	sort.Slice(wallets, func(i, j int) bool {
+		if wallets[i].IsSystem != wallets[j].IsSystem {
+			return wallets[i].IsSystem
+		}
+		if wallets[i].AddrType != wallets[j].AddrType {
+			return wallets[i].AddrType < wallets[j].AddrType
+		}
+		return wallets[i].Token < wallets[j].Token
+	})
 	return wallets
 }
 

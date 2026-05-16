@@ -2,5 +2,10 @@ syntax = "proto3";
 
 package commonpb;
 
-option go_package = "commonpb";
+option go_package = "wallet-backend/internal/pb/commonpb";
 
+// 业务错误
+message BizError {
+  int32 code = 1;
+  string msg = 2;
+}

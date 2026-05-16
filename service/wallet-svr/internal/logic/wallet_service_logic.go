@@ -25,6 +25,7 @@ type IWalletServiceLogic interface {
 	InsertInternalWalletsAllTokenATA(ctx context.Context, db *gorm.DB) error
 	AddToken(ctx context.Context, req *walletsvr.AddTokenReq) error
 	InsertInternalWalletsAtaByTokenAddress(ctx context.Context, tokenAddress string, db *gorm.DB) error
+	InitATA(ctx context.Context, owners []string, tokenAddress string) (*walletsvr.InitATAResp, error)
 }
 
 type WalletServiceLogic struct {
@@ -290,6 +291,61 @@ func (l *WalletServiceLogic) InsertWalletsAtaByTokenAddress(ctx context.Context,
 	return &walletsvr.InitATAResp{
 		TokenAddress:  tokenAddress,
 		TokenAccounts: tokenAccounts,
+	}, nil
+}
+
+func (l *WalletServiceLogic) InitATA(ctx context.Context, owners []string, tokenAddress string) (*walletsvr.InitATAResp, error) {
+	if err := l.checkAddressCount(owners); err != nil {
+		return nil, err
+	}
+	if len(tokenAddress) == 0 {
+		return nil, errs.NewParamErr("tokenAddress is empty")
+	}
+
+	existingAtas, err := query.AtaTab.WithContext(ctx).
+		Where(query.AtaTab.Address.In(owners...)).
+		Where(query.AtaTab.TokenAddress.Eq(tokenAddress)).
+		Find()
+	if err != nil {
+		logc.Errorf(ctx, "InitATA query existing atas err: %v", err)
+		return nil, err
+	}
+
+	existMap := make(map[string]string, len(existingAtas))
+	for _, ata := range existingAtas {
+		existMap[ata.Address] = ata.Ata
+	}
+
+	var newOwners []string
+	for _, owner := range owners {
+		if _, ok := existMap[owner]; !ok {
+			newOwners = append(newOwners, owner)
+		}
+	}
+
+	var allAccounts []*walletsvr.InitATAResp_TokenAccount
+	for _, ata := range existingAtas {
+		allAccounts = append(allAccounts, &walletsvr.InitATAResp_TokenAccount{
+			Owner: ata.Address,
+			Ata:   ata.Ata,
+			IsNew: false,
+		})
+	}
+
+	if len(newOwners) > 0 {
+		resp, err := l.InsertWalletsAtaByTokenAddress(ctx, newOwners, tokenAddress, nil)
+		if err != nil {
+			return nil, err
+		}
+		for _, acc := range resp.TokenAccounts {
+			acc.IsNew = true
+			allAccounts = append(allAccounts, acc)
+		}
+	}
+
+	return &walletsvr.InitATAResp{
+		TokenAddress:  tokenAddress,
+		TokenAccounts: allAccounts,
 	}, nil
 }
 
