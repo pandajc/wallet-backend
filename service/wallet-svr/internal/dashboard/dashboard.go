@@ -71,6 +71,7 @@ func (ds *DashboardServer) registerRoutes() {
 		{Method: http.MethodPost, Path: "/api/add-token", Handler: ds.apiHandler.HandleAddToken},
 		{Method: http.MethodPost, Path: "/api/init-ata", Handler: ds.apiHandler.HandleInitATA},
 	})
+	registerErrorHandler()
 }
 
 func (ds *DashboardServer) Start() {

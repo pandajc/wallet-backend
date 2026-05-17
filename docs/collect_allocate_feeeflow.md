@@ -19,12 +19,12 @@ sequenceDiagram
             else Balance above threshold
                 WalletSvr->>WalletSvr: Calculate collect amount<br/>(reserve threshold amount)
             end
-        else SPL Token
+        else Token
             WalletSvr->>Chain: Query on-chain token balance
             alt Token balance below threshold
                 Note right of WalletSvr: Skip, below collect threshold
             else Native token insufficient for gas
-                rect rgb(255, 230, 230)
+                rect rgb(55, 30, 30)
                     Note right of WalletSvr: Cannot pay gas fee
                     WalletSvr->>DB: Mark address as needing fee deposit
                 end
@@ -88,7 +88,7 @@ sequenceDiagram
 
     Note over WalletSvr,DB: ==================== Dependency Chain ====================
 
-    rect rgb(245, 245, 255)
+    rect rgb(35, 35, 55)
         Note over WalletSvr,DB: CollectTask: EOA → Collect wallet<br/>If gas insufficient → mark as todo<br/>↓<br/>DepositFeeTask: Fee wallet → EOA (deposit gas)<br/>After block confirmed → mark as done<br/>↓<br/>Next CollectTask: only collects when fee status is done<br/>↓<br/>AllocateTask: Collect wallet → Fee/Withdraw/Cold<br/>↓<br/>SendTxTask: unified sign & broadcast
     end
 ```

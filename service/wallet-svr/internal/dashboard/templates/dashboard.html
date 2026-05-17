@@ -158,9 +158,7 @@
 
     <!-- ApplyAccounts -->
     <div class="tab-pane" id="tab-apply">
-      <div class="solana-note" id="solana-note">
-        For Solana chains, call <b>InitATA</b> first to initialize token accounts before depositing.
-      </div>
+      
       <div class="form-group">
         <label>Count</label>
         <input type="number" id="ap-count" value="1" min="1" max="100">
@@ -195,6 +193,9 @@
 
     <!-- InitATA -->
     <div class="tab-pane" id="tab-initata">
+      <div class="solana-note" id="solana-note">
+        For Solana chains, call <b>InitATA</b> first to initialize token accounts before depositing.
+      </div>
       <div class="form-group">
         <label>Owner Addresses (one per line)</label>
         <textarea id="ia-owners" rows="4" placeholder="Enter owner addresses, one per line"></textarea>

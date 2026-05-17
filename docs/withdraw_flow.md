@@ -20,7 +20,7 @@ sequenceDiagram
     end
 
     WalletSvr->>DB: Begin transaction
-    rect rgb(255, 245, 230)
+    rect rgb(60, 50, 35)
         Note over WalletSvr,DB: Lock balance
         WalletSvr->>DB: Decrease available balance<br/>Increase locked balance
     end
@@ -57,11 +57,11 @@ sequenceDiagram
     WalletSvr->>DB: Insert transaction record
 
     alt On-chain success
-        rect rgb(230, 255, 230)
+        rect rgb(30, 55, 35)
             WalletSvr->>DB: Decrease locked balance
         end
     else On-chain failure
-        rect rgb(255, 230, 230)
+        rect rgb(55, 30, 30)
             WalletSvr->>DB: Rollback locked balance to available
         end
     end
