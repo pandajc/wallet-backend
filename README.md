@@ -359,6 +359,13 @@ abigen --abi IERC20.abi --pkg token --out i_erc20.go
 
 See [docs/flows/](docs/flows/) for detailed flow diagrams.
 
+
+
+## 系统架构
+![系统架构图](https://mermaid.ink/img/raw?url=https://raw.githubusercontent.com/pandajc/wallet-backend/refs/heads/main/docs/collect_flowchart.md)
+
+
+
 ## License
 
 All rights reserved. This source code is provided for reference only. You may not copy, modify, merge, publish, distribute, sublicense, or sell any part of this software without explicit written permission from the author.
