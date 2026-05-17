@@ -21,7 +21,102 @@ A multi-chain wallet backend service built with [go-zero](https://github.com/zer
 - **wallet-svr** — Core wallet service: chain scanning, balance management, transaction processing, deposit/withdraw/collection tasks. Exposes gRPC API and a real-time monitoring dashboard.
 - **sign-svr** — Signature service: key generation, transaction signing. Isolated for security.
 
-## Supported Chains
+## Core Flows
+
+- **Deposit**: Chain scan detects incoming tx → credit user balance → publish event
+- **Collect**: Aggregate funds from EOA addresses to collection wallet
+- **Withdraw**: Create unsigned tx → sign → broadcast → monitor confirmation
+- **Allocate**: Distribute collected funds to withdraw/fee wallets based on thresholds
+
+### Business Flowchart
+
+```mermaid
+%%{init: {'themeVariables': { 'fontSize': '28px' }}}%%
+flowchart TB
+    subgraph Deposit["Deposit"]
+        direction TB
+        D1[User opens deposit page] --> D2{Solana?}
+        D2 -- Yes --> D3[InitATA — derive address locally]
+        D2 -- No --> D4[Return EOA address]
+        D3 --> D5[Return ATA address]
+        D4 --> D6[User transfers token to deposit address]
+        D5 --> D6
+    end
+
+    subgraph Scan["Block Scan"]
+        direction TB
+        SC1[Scan new blocks from last height] --> SC2[Get transactions in block]
+        SC2 --> SC3{From or to Address in system?}
+        SC3 -- No --> SC4[Skip]
+        SC3 -- Yes --> SC5[Enqueue transaction]
+        SC5 --> SC6{Classify transaction type}
+        SC6 -- Deposit --> SC7[Increase user balance]
+        SC6 -- Withdraw --> SC8[Decrease locked balance]
+        SC6 -- Collect / Allocate --> SC9[Update tx status]
+    end
+
+    subgraph Withdraw["Withdraw"]
+        W1[User requests withdrawal] --> W2{Balance sufficient?}
+        W2 -- No --> W3[Error: insufficient balance]
+        W2 -- Yes --> W4[Lock balance]
+        W4 --> W5[Create unsigned tx]
+    end
+
+    subgraph Collect["Collect"]
+        C1[Scan EOA balances] --> C2{Above threshold?}
+        C2 -- Yes --> C4{Token type?}
+        C4 -- Native --> C5[Collect, keep minimum balance]
+        C4 -- Token --> C6{Gas sufficient?}
+        C6 -- Yes --> C8[Collect full balance]
+        C6 -- No --> C7[Mark as needing fee]
+        C5 --> C9[Create unsigned tx: EOA → Collect wallet]
+        C8 --> C9
+    end
+
+    subgraph Allocate["Allocate"]
+        A1[Query Collect wallet balances] --> A2{Above threshold?}
+        A2 -- Yes --> A4[Calculate amount by ratio]
+        A4 --> A5[Create unsigned tx: Collect → Fee / Withdraw / Cold Wallets]
+    end
+
+    subgraph DepositFee["DepositFee"]
+        F1[Query addresses needing fee] --> F2[Create unsigned tx: Fee wallet → EOA]
+    end
+
+    subgraph SendTx["SendTx — shared"]
+        S1[Query all unsigned transactions] --> S2{Gas sufficient?}
+        S2 -- No --> S3[Mark as needing fee deposit]
+        S2 -- Yes --> S4[Build → Sign → Broadcast]
+        S4 --> S5{On-chain result}
+        S5 -- Success --> S6[Update tx status]
+        S5 -- Failed --> S7[Rollback locked balance if withdraw]
+    end
+
+    D6 -->|User transfers on-chain| SC1
+    W5 --> S1
+    C9 --> S1
+    A5 --> S1
+    F2 --> S1
+
+    C7 -.-> F1
+    S3 -.-> F1
+
+    style Deposit fill:#1f6feb22,color:#58a6ff
+    style Scan fill:#3fb95022,color:#3fb950
+    style Withdraw fill:#d2992233,color:#d29922
+    style Collect fill:#ffa65733,color:#ffa657
+    style Allocate fill:#bc8cff33,color:#bc8cff
+    style DepositFee fill:#f9758333,color:#f97583
+    style SendTx fill:#1c2128,color:#e0e0e0
+```
+
+### Sequence Diagrams
+
+- [Deposit Flow](docs/deposit_flow.md)
+- [Withdraw Flow](docs/withdraw_flow.md)
+- [Collect, Fee Deposit & Allocate Flow](docs/collect_allocate_feeeflow.md)
+
+### Supported Chains
 
 | Chain | Config | Database |
 |-------|--------|----------|
@@ -29,7 +124,7 @@ A multi-chain wallet backend service built with [go-zero](https://github.com/zer
 | Solana | `wallet-sol.toml` | `wallet_sol` |
 | Sui | `wallet-sui.toml` | `wallet_sui` |
 
-## Tech Stack
+### Tech Stack
 
 - **Go 1.25+**
 - **go-zero** — microservice framework (zrpc, rest)
@@ -71,6 +166,7 @@ A built-in web dashboard at `http://localhost:8090` provides:
 - Go 1.25+
 - PostgreSQL
 - Blockchain node (anvil, surfpool, etc.)
+- Protoc
 
 ### 1. Initialize Database
 
@@ -120,9 +216,9 @@ grpcurl -plaintext -import-path ./service/wallet-svr/pb -proto wallet.proto \
 
 > **Important:** Restart wallet-svr after creating all system wallets. Background tasks (scanning, collection, allocation) require these wallets to exist and will skip execution if they are missing.
 
-### 5. Ethereum
+#### Ethereum
 
-#### Start Local Node
+##### Start Local Node
 
 ```bash
 anvil --state ./data/anvil --state-interval 10
@@ -130,7 +226,7 @@ anvil --state ./data/anvil --state-interval 10
 
 Anvil provides pre-funded accounts. Use the first account as the deployer/sender.
 
-#### Deploy ERC20 Tokens
+##### Deploy ERC20 Tokens
 
 The project includes test tokens under `contracts/`. Deploy with Forge:
 
@@ -152,7 +248,7 @@ forge create src/BobToken.sol:BobToken \
 
 Record the deployed contract addresses from the output.
 
-#### Add Token
+##### Add Token
 
 ```bash
 grpcurl -plaintext -import-path ./service/wallet-svr/pb -proto wallet.proto \
@@ -160,7 +256,7 @@ grpcurl -plaintext -import-path ./service/wallet-svr/pb -proto wallet.proto \
   127.0.0.1:8080 walletsvr.WalletService/AddToken
 ```
 
-#### Deposit - Native Token
+##### Deposit - Native Token
 
 ```bash
 cast send --private-key <SENDER_PRIVATE_KEY> \
@@ -170,7 +266,7 @@ cast send --private-key <SENDER_PRIVATE_KEY> \
   <RECIPIENT_ADDRESS>
 ```
 
-#### Deposit - ERC20 Token
+##### Deposit - ERC20 Token
 
 For single transfers:
 
@@ -191,7 +287,7 @@ forge script script/TransferToken.s.sol:TransferTokenScript \
   --rpc-url http://127.0.0.1:8545
 ```
 
-#### Withdraw
+##### Withdraw
 
 Fund the withdraw wallet with native token (for gas) and ERC20 tokens:
 
@@ -212,9 +308,9 @@ cast send <ERC20_CONTRACT_ADDRESS> \
 
 Then call the Withdraw API via the dashboard or grpcurl.
 
-### 6. Solana
+#### Solana
 
-#### Start Local Node
+##### Start Local Node
 
 ```bash
 # Create a test keypair
@@ -232,7 +328,7 @@ solana airdrop 999999999
 
 Alternatively, use the surfpool studio at `http://127.0.0.1:18488/` to airdrop.
 
-#### Create Test Tokens
+##### Create Test Tokens
 
 ```bash
 # Create tokens (run multiple times for multiple tokens)
@@ -248,7 +344,7 @@ spl-token mint <TOKEN_MINT_ADDRESS> <TOKEN_AMOUNT> <RECIPIENT_TOKEN_ACCOUNT_ADDR
 spl-token balance <TOKEN_MINT_ADDRESS>
 ```
 
-#### Add Token
+##### Add Token
 
 ```bash
 grpcurl -plaintext -import-path ./service/wallet-svr/pb -proto wallet.proto \
@@ -256,13 +352,13 @@ grpcurl -plaintext -import-path ./service/wallet-svr/pb -proto wallet.proto \
   127.0.0.1:8080 walletsvr.WalletService/AddToken
 ```
 
-#### Deposit - Native Token
+##### Deposit - Native Token
 
 ```bash
 solana transfer --allow-unfunded-recipient <RECIPIENT_ADDRESS> <AMOUNT>
 ```
 
-#### Deposit - SPL Token
+##### Deposit - SPL Token
 
 Initialize ATA before depositing SPL tokens:
 
@@ -278,7 +374,7 @@ Then transfer the token:
 spl-token transfer --fund-recipient <TOKEN_MINT_ADDRESS> <TOKEN_AMOUNT> <RECIPIENT_WALLET_ADDRESS>
 ```
 
-#### Withdraw
+##### Withdraw
 
 Fund the withdraw wallet with both native token (for gas) and SPL tokens:
 
@@ -289,7 +385,7 @@ spl-token transfer --fund-recipient <TOKEN_MINT_ADDRESS> <TOKEN_AMOUNT> <WITHDRA
 
 Then call the Withdraw API via the dashboard or grpcurl.
 
-### 7. Sui
+#### Sui
 
 > **TODO** — To be completed.
 
@@ -349,22 +445,6 @@ cd service/wallet-svr/internal/kessokuinject && go generate
 solc --abi IERC20.sol -o ./
 abigen --abi IERC20.abi --pkg token --out i_erc20.go
 ```
-
-## Core Flows
-
-- **Deposit**: Chain scan detects incoming tx → credit user balance → publish event
-- **Collect**: Aggregate funds from EOA addresses to collection wallet
-- **Withdraw**: Create unsigned tx → sign → broadcast → monitor confirmation
-- **Allocate**: Distribute collected funds to withdraw/fee wallets based on thresholds
-
-See [docs/flows/](docs/flows/) for detailed flow diagrams.
-
-
-
-## 系统架构
-![系统架构图](https://mermaid.ink/img/raw?url=https://raw.githubusercontent.com/pandajc/wallet-backend/refs/heads/main/docs/collect_flowchart.md)
-
-
 
 ## License
 
