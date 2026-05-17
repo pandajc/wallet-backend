@@ -165,30 +165,37 @@
 
   // ===== SSE Events =====
 
+  var lastEventKey = '';
+
   function appendEvent(evt) {
     if (evt.tx_type === 'scan_progress') {
       updateScanProgress(evt);
       return;
     }
 
+    // dedup: skip if same as last event
+    var key = (evt.tx_hash || '') + '|' + (evt.tx_type || '') + '|' + (evt.action || '') + '|' + (evt.status || '') + '|' + (evt.from || '') + '|' + (evt.to || '') + '|' + (evt.amount || '');
+    if (key === lastEventKey) return;
+    lastEventKey = key;
+
     hideEmpty();
 
     var line = document.createElement('div');
     line.className = 'event-line';
 
-    var statusClass = evt.status === 'success' ? 'success' : 'failed';
-    var statusText = evt.status === 'success' ? 'OK' : 'FAIL';
+    var isFailed = evt.status === 'failed';
+    var st = isFailed ? { cls: 'ev-failed', text: 'FAIL' } : { cls: 'ev-success', text: 'OK' };
 
     line.innerHTML =
       '<span class="time">' + formatTime(evt.timestamp) + '</span>' +
-      '<span class="tx-type">[' + escapeHtml(evt.tx_type) + ']</span>' +
-      '<span class="action">[' + escapeHtml(evt.action) + ']</span>' +
+      '<span class="tx-type tx-' + escapeHtml(evt.tx_type) + '">' + escapeHtml(evt.tx_type) + '</span>' +
+      '<span class="action act-' + escapeHtml(evt.action) + '">' + escapeHtml(evt.action) + '</span>' +
       '<span class="from">' + escapeHtml(evt.from) + '</span>' +
       '<span class="arrow">-></span>' +
       '<span class="to">' + escapeHtml(evt.to) + '</span>' +
       '<span class="amount">' + escapeHtml(evt.amount) + '</span>' +
       '<span class="token">' + escapeHtml(evt.token) + '</span>' +
-      '<span class="' + statusClass + '">' + statusText + '</span>';
+      '<span class="ev-status ' + st.cls + '">' + st.text + '</span>';
 
     eventLog.insertBefore(line, eventLog.firstChild);
 

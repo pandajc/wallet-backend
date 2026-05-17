@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"strings"
 
 	"wallet-backend/service/wallet-svr/internal/svc"
 	"wallet-backend/service/wallet-svr/internal/types"
@@ -112,11 +113,19 @@ func (s *SolanaClient) GetTransactionsByBlockNum(ctx context.Context, blockNum *
 		return nil, nil, err
 	}
 	logc.Infof(ctx, "GetBlock return %v", block)
+	blockHash := block.Blockhash.String()
+	if strings.HasPrefix(blockHash, "SURFNET") {
+		blockHash = fmt.Sprintf("%s-%d", blockHash, blockNum.Int64())
+	}
+	parentHash := block.PreviousBlockhash.String()
+	if strings.HasPrefix(parentHash, "SURFNET") {
+		parentHash = fmt.Sprintf("%s-%d", parentHash, blockNum.Int64()-1)
+	}
 	retBlock := &types.Block{
 		// solana slot, not block height
 		BlockNumber: blockNum,
-		BlockHash:   block.Blockhash.String(),
-		ParentHash:  block.PreviousBlockhash.String(),
+		BlockHash:   blockHash,
+		ParentHash:  parentHash,
 		Timestamp:   block.BlockTime.Time().Unix(),
 	}
 	var transactions []*types.Transaction
@@ -206,9 +215,9 @@ func (s *SolanaClient) GetTransactionsByBlockNum(ctx context.Context, blockNum *
 			}
 			transaction := &types.Transaction{
 				BlockNumber: blockNum,
-				BlockHash:   block.Blockhash.String(),
-				Hash:        tx.Signatures[0].String(),
-				From:        from,
+				BlockHash:   blockHash,
+					Hash:        tx.Signatures[0].String(),
+					From:        from,
 				To:          to,
 				Amount:      amount,
 				// solana spl token instruction 此时不知道mint account的地址

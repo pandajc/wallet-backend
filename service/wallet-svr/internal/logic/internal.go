@@ -179,6 +179,19 @@ func (l *InternalLogic) collectToken(ctx context.Context, bals []*model.BalanceT
 		if amount == nil {
 			continue
 		}
+		// check pending tx to avoid duplicate collection
+		pendingTxs, err := l.transactionLogic.ListRawTxs(ctx,
+			[]constants.TxStatus{constants.TxStatusCreateUnsigned, constants.TxStatusBroadcasted},
+			b.Address, toAddress, b.TokenAddress, time.Now().AddDate(0, 0, -1), 1)
+		if err != nil {
+			logc.Errorf(ctx, "collectToken ListRawTxs err: %v, address: %v", err, b.Address)
+			continue
+		}
+		if len(pendingTxs) > 0 {
+			logc.Debugf(ctx, "collectToken skip, pending tx exists for from: %v, to: %v, token: %v, txID: %v",
+				b.Address, toAddress, b.TokenAddress, pendingTxs[0].ID)
+			continue
+		}
 		logc.Infof(ctx, "collectToken prepare transaction, address: %v, collect token: %v, amount: %v", b.Address, b.TokenAddress, amount)
 		txDTOs = append(txDTOs, &types.TransactionDTO{
 			Txtype:       constants.TxTypeCollection,

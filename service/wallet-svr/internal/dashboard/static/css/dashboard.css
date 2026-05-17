@@ -75,7 +75,7 @@ body {
 /* Events panel takes remaining vertical space */
 .events-panel {
   grid-column: 1 / -1;
-  height: 220px;
+  height: 280px;
 }
 
 .events-panel .panel-body {
@@ -285,15 +285,45 @@ tr:hover { background: #1c2128; }
 .event-line:hover { background: #1c2128; }
 
 .event-line .time { color: #484f58; margin-right: 10px; }
-.event-line .tx-type { color: #d2a8ff; font-weight: 600; margin-right: 10px; }
-.event-line .action { color: #79c0ff; margin-right: 10px; }
+.event-line .tx-type {
+  background: #1febd044;
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-weight: 600;
+  margin-right: 6px;
+  font-size: 12px;
+}
+.event-line .action {
+  background: #bc8cff44;
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-weight: 600;
+  margin-right: 6px;
+  font-size: 12px;
+}
+
+/* tx-type text colors by value */
+.tx-deposit { color: #3fb950; }
+.tx-collection { color: #58a6ff; }
+.tx-withdraw { color: #ffa657; }
+.tx-depositfee { color: #c97b4a; }
+.tx-allocate { color: #39d2c0; }
+.tx-hot2cold { color: #bc8cff; }
+.tx-cold2hot { color: #f778ba; }
+.tx-abnormal { color: #f85149; }
+
+/* action text colors by value */
+.act-created { color: #79c0ff; }
+.act-confirmed { color: #3fb950; }
+.act-update { color: #d29922; }
 .event-line .from { color: #e0e0e0; }
 .event-line .arrow { color: #484f58; margin: 0 8px; }
 .event-line .to { color: #e0e0e0; margin-right: 10px; }
 .event-line .amount { color: #ffa657; margin-right: 10px; }
 .event-line .token { color: #8b949e; margin-right: 10px; }
-.event-line .success { color: #3fb950; font-weight: 600; }
-.event-line .failed { color: #f85149; font-weight: 600; }
+.event-line .ev-status { font-weight: 600; font-size: 12px; }
+.event-line .ev-success { color: #3fb950; }
+.event-line .ev-failed { color: #f85149; }
 
 @keyframes fadeIn {
   from { opacity: 0; background: #1f6feb22; }

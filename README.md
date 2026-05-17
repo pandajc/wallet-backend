@@ -2,6 +2,10 @@
 
 A multi-chain wallet backend service built with [go-zero](https://github.com/zeromicro/go-zero), supporting automated deposit detection, fund collection, allocation, and withdrawal across Ethereum, Solana, and Sui.
 
+## Dashboard Preview
+
+![Dashboard](docs/dashboard_video.gif)
+
 ## Architecture
 
 ```
@@ -411,9 +415,7 @@ wallet-backend/
 │   └── sign-svr/
 │       ├── internal/logic/ # Signing logic
 │       └── pb/             # Sign service protobuf
-├── docs/
-│   ├── flows/            # Flow diagrams
-│   └── diagrams/         # Architecture diagrams
+├── docs/                  # Flow diagrams & sequence diagrams
 └── scripts/sql/          # Database schemas
 ```
 

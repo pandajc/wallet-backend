@@ -26,7 +26,7 @@ type EventAction string
 const (
 	ActionCreated   EventAction = "created"
 	ActionBroadcast EventAction = "broadcast"
-	ActionDetected  EventAction = "detected"
+	ActionScanned   EventAction = "scanned"
 	ActionConfirmed EventAction = "confirmed"
 )
 

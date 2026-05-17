@@ -376,7 +376,7 @@ func (d *ChainScannerLogic) updateTx(ctx context.Context, params *types.UpdateTx
 	err := db.Transaction(func(txDB *gorm.DB) (err error) {
 
 		if txType != constants.TxTypeDeposit {
-			err = d.transactionLogic.UpdateRawTxStatus(ctx, tx, confirmed, txDB)
+			err = d.transactionLogic.UpdateRawTxStatus(ctx, tx, confirmed, txDB, txType)
 			if err != nil {
 				logc.Errorf(ctx, "UpdateRawTxStatus err: %v, tx hash: %v", err, tx.Hash)
 				return err
@@ -477,12 +477,14 @@ func (d *ChainScannerLogic) updateTx(ctx context.Context, params *types.UpdateTx
 		return err
 	}
 
-	status := string(constants.TxStatusSuccess)
-	if confirmed.Status != 1 {
-		status = string(constants.TxStatusFailed)
+	if txType == constants.TxTypeDeposit {
+		status := string(constants.TxStatusSuccess)
+		if confirmed.Status != 1 {
+			status = string(constants.TxStatusFailed)
+		}
+		publishEvent(ctx, d.svcCtx, string(txType), event.ActionScanned, tx.From, tx.To,
+			tx.Amount.String(), tx.TokenAddress, status, tx.Hash)
 	}
-	publishEvent(ctx, d.svcCtx, string(txType), event.ActionDetected, tx.From, tx.To,
-		tx.Amount.String(), tx.TokenAddress, status, tx.Hash)
 	return nil
 }
 func (d *ChainScannerLogic) checkAndInitBalance(ctx context.Context, tx *types.Transaction, txDB *gorm.DB) error {

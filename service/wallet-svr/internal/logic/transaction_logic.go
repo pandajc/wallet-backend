@@ -25,7 +25,7 @@ type ITransactionLogic interface {
 	CreateNoSignTransaction(ctx context.Context, tx *types.TransactionDTO, db *gorm.DB) error
 	BatchCreateNoSignTransaction(ctx context.Context, txs []*types.TransactionDTO) error
 	Withdraw(ctx context.Context, req *walletsvr.WithdrawReq) error
-	UpdateRawTxStatus(ctx context.Context, tx *types.Transaction, confirmed *types.TransactionConfirmed, db *gorm.DB) error
+	UpdateRawTxStatus(ctx context.Context, tx *types.Transaction, confirmed *types.TransactionConfirmed, db *gorm.DB, txType constants.TransactionType) error
 	CreateTxRecord(ctx context.Context, params *types.UpdateTxParams, db *gorm.DB) error
 	GetRawTransactionByHash(ctx context.Context, hash string) (*model.TransactionRawTab, error)
 	SendRawTransaction(ctx context.Context, txID int64) error
@@ -438,7 +438,7 @@ func (l *TransactionLogic) Withdraw(ctx context.Context, req *walletsvr.Withdraw
 
 // 更新原始交易记录状态
 func (l *TransactionLogic) UpdateRawTxStatus(ctx context.Context, tx *types.Transaction,
-	confirmed *types.TransactionConfirmed, db *gorm.DB) error {
+	confirmed *types.TransactionConfirmed, db *gorm.DB, txType constants.TransactionType) error {
 	logc.Infof(ctx, "UpdateRawTxStatus tx: %v, confirmed: %v", tx, confirmed)
 	if tx == nil || confirmed == nil {
 		return errs.NewParamErr("transaction or confirmed is nil")
@@ -475,7 +475,7 @@ func (l *TransactionLogic) UpdateRawTxStatus(ctx context.Context, tx *types.Tran
 		if confirmed.Status != 1 {
 			status = constants.TxStatusFailed
 		}
-		publishEvent(ctx, l.svcCtx, "", event.ActionConfirmed, "", "", "", "", string(status), confirmed.Hash)
+		publishEvent(ctx, l.svcCtx, string(txType), event.ActionConfirmed, tx.From, tx.To, tx.Amount.String(), tx.TokenAddress, string(status), confirmed.Hash)
 
 	return nil
 }
